@@ -1,11 +1,41 @@
-export async function decide(c,state,criteria) {
-  const res=await fetch(c.routerBase+'/v1/systemone',{
-    method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+c.key},
-    signal:AbortSignal.timeout(12000),
-    body:JSON.stringify({model:c.router,state,questions:{intent:{
-      type:'choice', instructions:'选择最符合当前消息的意图，模糊时选 chat。',criteria
-    }}})
+export async function decide(c, state, criteria, signal) {
+  const timeout = AbortSignal.timeout(6000)
+  const res = await fetch(c.routerBase + '/v1/systemone', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + c.key },
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    redirect: 'error',
+    body: JSON.stringify({
+      model: c.router,
+      state,
+      questions: {
+        intent: {
+          type: 'choice',
+          instructions: '按用户此刻的真实意图分类。疑问、建议、假设与含糊的陈述归入 chat。',
+          criteria,
+        },
+      },
+    }),
   })
-  if (!res.ok) throw Error('SystemOne HTTP '+res.status)
+  if (!res.ok) throw Object.assign(Error('System One HTTP ' + res.status), { statusCode: res.status })
   return res.json()
+}
+
+const criteria = {
+  chat: '闲聊、咨询、提问、推荐、假设、以后打算做的事，或不确定',
+  moment: '用户用第一人称分享已经发生的具体经历，值得写入日记，不包含计划和问题',
+  document: '明确请求撰写一篇文档、报告、提案或详细攻略，要求形成作品',
+  coding: '明确要求动手开发一个软件、修复代码或修改本地工程，而非编程咨询',
+  recap: '用户要求把已经记录的实际经历整理为回忆录或游记',
+}
+
+export async function classify(c, text, signal) {
+  if (!c.key || !c.router) return 'chat'
+  try {
+    const { answers } = await decide(c, text.slice(0, 1500), criteria, signal)
+    const { choice, probabilities } = answers.intent
+    return Object.hasOwn(criteria, choice) && probabilities[choice] >= 0.75 ? choice : 'chat'
+  } catch {
+    return 'chat'
+  }
 }
