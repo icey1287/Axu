@@ -202,6 +202,12 @@ struct Composer: View {
                         ws.draft.mode == .auto ? Color(hex: 0x606458) : .burnt)
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("选择处理方式")
                 Spacer()
+                if ws.draft.mode == .auto || ws.draft.mode == .document {
+                    Quiet(state.level.name, state.level.icon, tint: state.level == .space ? .hint : .burnt) {
+                        ws.present(.level)
+                    }.help("选择对话能参考的内容")
+                    Color.clear.frame(width: 3)
+                }
                 if ws.draft.text.utf16.count > 10800 { Text("\(ws.draft.text.utf16.count) / 12000").captioned() }
                 Button {
                     if ws.busy { ws.stop() } else { ws.send() }
@@ -334,12 +340,40 @@ private struct Bubble: View {
     let line: ChatLine
     let state: Snapshot
     @State private var hover = false
+    private var canKeep: Bool {
+        line.role == "user" && line.photo == nil && line.meta.local != true && line.body != "[已删除的记录]"
+    }
+    private var suggestsPreference: Bool {
+        canKeep && line.meta.level == .space && line.body.count <= 90 && !line.body.contains("？")
+            && !line.body.contains("?")
+            && line.body.range(
+                of: "^我(平时|一向|一直|特别|很|更|最|通常)?(偏爱|喜欢|讨厌|不喜欢|不吃|爱吃|常喝|习惯|爱弹|对.+过敏)", options: .regularExpression)
+                != nil
+    }
+    private func keep(_ category: Category) {
+        var params = state.space.params
+        params["id"] = line.id
+        params["kind"] = category.rawValue
+        let action = { ws.change("rememberMessage", params, note: "已保存为" + category.label) }
+        if category == .profile {
+            ws.confirm("保存为个人偏好？", "其他工作区也能参考这句话。可以在记忆库编辑或删除。", action)
+        } else {
+            action()
+        }
+    }
     var body: some View {
         let meta = line.meta
         let user = line.role == "user"
         VStack(alignment: user ? .trailing : .leading, spacing: 0) {
             if user {
                 UserBalloon(text: line.body, photo: line.photo)
+                if suggestsPreference {
+                    Quiet("记为个人偏好", "heart", tint: .burnt) { keep(.profile) }.padding(.top, 5)
+                } else if let memory = state.memories.first(where: { $0.id == meta.memory }) {
+                    Quiet("已记为" + memory.category.label, memory.category.icon, tint: .leaf) {
+                        ws.present(.memory(memory, memory.category, false))
+                    }.padding(.top, 5)
+                }
             } else {
                 HStack(alignment: .top, spacing: 12) {
                     Mascot(size: 27)
@@ -396,14 +430,25 @@ private struct Bubble: View {
                     DotButton("folder.badge.plus", "保存为作品", size: 12) {
                         ws.present(.editor(nil, line.body, false))
                     }
-                    if let refs = meta.context, !refs.isEmpty {
-                        Quiet("参考了 \(refs.count) 条记忆") { ws.present(.context(refs)) }
+                    if let count = meta.historyCount, let level = meta.level {
+                        let sources = (meta.context?.count ?? 0) + (meta.documents?.count ?? 0)
+                        Quiet(
+                            sources > 0 ? "参考了 \(sources) 份资料" : count > 0 ? "参考了 \(count) 条对话" : "仅本条", level.icon
+                        ) {
+                            ws.present(.context(meta))
+                        }
+                    } else if let refs = meta.context, !refs.isEmpty {
+                        Quiet("参考了 \(refs.count) 条记忆") { ws.present(.context(meta)) }
                     }
                 }
             }.padding(.leading, user ? 0 : 34).opacity(hover || !user ? 1 : 0)
         }.onHover { hover = $0 }
             .contextMenu {
                 Button("复制") { ws.copy(line.body) }
+                if canKeep {
+                    Button("存为本区笔记") { keep(.note) }
+                    Button("存为个人偏好…") { keep(.profile) }
+                }
                 Button("保存为作品") { ws.present(.editor(nil, line.body, false)) }
             }
     }

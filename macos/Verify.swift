@@ -47,6 +47,16 @@
             try await settled()
             try check(ws.snapshot?.system.hasKey == false, "测试不应读取真实密钥")
             try await capture("home")
+            ws.present(.level)
+            try await capture("level")
+            ws.present(nil)
+            try await ws.link.act("context", ["space": 1, "thread": 1, "level": "single"])
+            try await ws.sync()
+            try check(ws.snapshot?.level == .single, "未能切换记忆范围")
+            try await ws.link.act("context", ["space": 1, "thread": 1, "level": "space"])
+            try await ws.sync()
+            ws.focusToken += 1
+            try await pause(220)
             guard let editor = app.window.firstResponder as? NSTextView else { throw AxuError("消息框没有获得输入焦点") }
             editor.insertText("待发送草稿", replacementRange: NSRange(location: NSNotFound, length: 0))
             try await pause(140)

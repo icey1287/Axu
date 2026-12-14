@@ -32,7 +32,7 @@ const repo = dirname(dirname(fileURLToPath(import.meta.url)))
 const bundled = join(repo, 'plugins')
 const newSlug = () => 'ext-' + randomBytes(4).toString('hex')
 const reserved = new Set(
-  '记下 记录 笔记 记住 偏好 计划 回顾 文档 新对话 对话 新建 切换 继续 空间 找 任务 订阅 暂停 恢复 确认 取消 codex agy antigravity 帮助 help 插件 开发插件 更新插件 修改插件 启用 停用 试用 回退 搜索 读取 关注 记忆 定时'.split(
+  '上下文 单问 记下 记录 笔记 记住 偏好 计划 回顾 文档 新对话 对话 新建 切换 继续 空间 找 任务 订阅 暂停 恢复 确认 取消 codex agy antigravity 帮助 help 插件 开发插件 更新插件 修改插件 启用 停用 试用 回退 搜索 读取 关注 记忆 定时'.split(
     ' ',
   ),
 )

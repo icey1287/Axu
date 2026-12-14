@@ -8,6 +8,7 @@ import { executable, openThread, sidecarReady } from './desktop.js'
 import { jobQuery } from './jobs.js'
 import { exportDoc } from './export.js'
 import { permissionNames } from './plugins.js'
+import { contextLevel } from './context.js'
 
 const pos = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 const text = z.string().trim().min(1).max(12000)
@@ -57,6 +58,7 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
     }))
     return {
       space: s,
+      level: contextLevel(db, s),
       spaces: db.spaces(),
       busy: harness.busy(),
       history: history.slice(-limit),
@@ -97,6 +99,17 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
     state: [
       z.object({ space: pos.optional(), thread: pos.optional(), limit: pos.max(2000).optional() }),
       state,
+    ],
+    context: [
+      z.object({ ...scope, level: z.enum(['space', 'thread', 'single']) }),
+      (p) => {
+        contextLevel(db, spaceOf(p), p.level)
+        return yes
+      },
+    ],
+    rememberMessage: [
+      z.object({ ...scope, id: pos, kind: z.enum(['note', 'profile']) }),
+      (p) => ({ id: db.pin(spaceOf(p), p.id, p.kind) }),
     ],
     search: [
       z.object({ q: text.max(100) }),

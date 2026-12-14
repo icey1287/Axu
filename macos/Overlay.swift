@@ -33,7 +33,8 @@ struct Overlay: View {
         case .music: return ("音频转谱", "pianokeys", "在本机用 Basic Pitch 提取音符，适合清晰的独奏录音。", 490)
         case .reader(let id): return (state.docs.first { $0.id == id }?.title ?? "作品", "doc.text", "", 730)
         case .editor(let doc, _, _): return (doc == nil ? "新建文档" : "编辑作品", "doc.text", "", 615)
-        case .context: return ("当时参考的记忆", "book.closed", "这些片段曾作为资料提供给对话模型。已删除的条目不再显示。", 550)
+        case .context: return ("这次回答的依据", "book.closed", "这里列出当时提供给模型的资料。点击查看当前内容，已删除的条目不再显示。", 550)
+        case .level: return ("对话上下文", "square.stack.3d.up", "选择在「" + state.space.name + "」的这段对话中，阿序能参考哪些内容。", 505)
         case .confirm(let title, let detail, _): return (title, "exclamationmark.triangle", detail, 435)
         }
     }
@@ -101,21 +102,8 @@ struct Overlay: View {
         case .music: MusicForm(state: state)
         case .reader(let id): Reader(id: id)
         case .editor(let doc, let body, let ai): Editor(state: state, doc: doc, initial: body, ai: ai)
-        case .context(let ids):
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(state.memories.filter { ids.contains($0.id) }) { m in
-                    Button {
-                        ws.present(.memory(m, m.category, false))
-                    } label: {
-                        HStack {
-                            Pill(m.category.label, .leaf)
-                            Text(m.body).lineLimit(3).multilineTextAlignment(.leading)
-                            Spacer()
-                        }
-                        .padding(8)
-                    }.buttonStyle(Hover())
-                }
-            }
+        case .context(let meta): ResponseSources(state: state, meta: meta)
+        case .level: ContextForm(state: state)
         case .confirm(_, _, let action):
             FormButtons("确认") {
                 ws.present(nil)

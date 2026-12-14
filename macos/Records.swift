@@ -30,8 +30,10 @@ struct Citation: Decodable, Hashable { let title, url: String }
 struct Metadata: Decodable {
     let via, kind, plugin: String?
     let memory, job, doc: Int?
-    let error, background: Bool?
-    let refs, context: [Int]?
+    let error, background, local: Bool?
+    let level: ContextLevel?
+    let historyCount: Int?
+    let refs, context, documents: [Int]?
     let links: [Citation]?
 }
 struct ChatLine: Decodable, Identifiable {
@@ -176,8 +178,34 @@ struct AppInfo: Decodable {
     let name, model, router, endpoint, data, pluginPath, cwd: String
     let hasKey, web, music, chrome, codex, agy, custom: Bool
 }
+enum ContextLevel: String, Decodable, Identifiable, CaseIterable {
+    case space, thread, single
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .space: return "工作区记忆"
+        case .thread: return "仅本对话"
+        case .single: return "仅本条"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .space: return "square.stack.3d.up"
+        case .thread: return "bubble.left.and.bubble.right"
+        case .single: return "bubble.left"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .space: return "参考本区记忆、文档、个人偏好和这段对话的近期内容。"
+        case .thread: return "只带上本对话在这个模式下的近期问答，关闭记忆和作品检索。"
+        case .single: return "每条单独回答，不带历史、记忆、文档和工作区名。普通文字不会自动记事。"
+        }
+    }
+}
 struct Snapshot: Decodable {
     let space: Space
+    let level: ContextLevel
     let spaces: [Space]
     let history: [ChatLine]
     let threads: [Topic]
@@ -272,7 +300,8 @@ enum Panel {
     case music
     case reader(Int)
     case editor(Document?, String, Bool)
-    case context([Int])
+    case context(Metadata)
+    case level
     case confirm(String, String, () -> Void)
 }
 extension Double {

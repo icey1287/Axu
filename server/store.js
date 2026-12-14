@@ -163,6 +163,29 @@ export function openStore(home, changed = () => {}) {
       return id
     })
   }
+  function pin(s, id, kind) {
+    const line = need(
+      get("SELECT * FROM messages WHERE id=? AND role='user' AND space=? AND thread=?", id, s.id, s.thread),
+      '请选择这段对话中的一条消息',
+    )
+    need(
+      ['profile', 'note'].includes(kind) &&
+        !line.photo &&
+        !JSON.parse(line.meta).local &&
+        line.body !== '[已删除的记录]',
+      '只能保存未归档的文字消息',
+    )
+    return atomic(() => {
+      need(!get('SELECT id FROM memories WHERE source=?', id), '这条消息已存入记忆')
+      const memory = remember(s, line.body, kind, null, { at: line.at, source: id })
+      run(
+        "UPDATE messages SET meta=json_set(meta,'$.local',json('true'),'$.memory',?) WHERE id=?",
+        memory,
+        id,
+      )
+      return memory
+    })
+  }
   function editMemory(id, patch) {
     const old = need(get('SELECT * FROM memories WHERE id=?', id), '记忆不存在', 404)
     const { body, at, kind } = { ...old, ...patch }
@@ -273,6 +296,7 @@ export function openStore(home, changed = () => {}) {
     history,
     remember,
     find,
+    pin,
     editMemory,
     forget,
     recall,

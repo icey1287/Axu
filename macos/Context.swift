@@ -1,0 +1,76 @@
+import SwiftUI
+
+struct ContextForm: View {
+    @EnvironmentObject private var ws: Workspace
+    let state: Snapshot
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(ContextLevel.allCases) { level in
+                let selected = level == state.level
+                Button {
+                    var values = state.space.params
+                    values["level"] = level.rawValue
+                    ws.change("context", values, note: "接下来的问答使用「\(level.name)」", close: true)
+                } label: {
+                    HStack(alignment: .top, spacing: 13) {
+                        Image(systemName: level.icon).font(.system(size: 16)).frame(width: 22, height: 22)
+                            .foregroundStyle(selected ? Color.burnt : Color.hint)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(level.name).font(.system(size: 14, weight: .medium))
+                            Text(level.detail).captioned().multilineTextAlignment(.leading).fixedSize(
+                                horizontal: false, vertical: true)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(selected ? Color.burnt : .edge).font(.system(size: 16))
+                    }.padding(15).surface(selected ? Color.cardTints[3] : .white, radius: 13)
+                }.buttonStyle(Lift())
+            }
+            Text("仅影响问答和文档起草。文字仍会发给模型并保存在本机。以 / 开头的指令、插件和桌面任务按各自权限处理。")
+                .captioned().fixedSize(horizontal: false, vertical: true)
+            Quiet("只想问这一次？用 /单问", "arrow.up.right", tint: .burnt) {
+                ws.present(nil)
+                if !ws.draft.text.hasPrefix("/单问 ") {
+                    ws.draft.text = "/单问 " + ws.draft.text
+                }
+                ws.draft.mode = .auto
+                ws.focusToken += 1
+            }
+        }
+    }
+}
+
+struct ResponseSources: View {
+    @EnvironmentObject private var ws: Workspace
+    let state: Snapshot
+    let meta: Metadata
+    var body: some View {
+        let ids = meta.context ?? []
+        let docs = meta.documents ?? []
+        let level = meta.level ?? .space
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Pill(level.name, .burnt)
+                Text("\(meta.historyCount ?? 0) 条历史问答  ·  \(ids.count) 条记忆  ·  \(docs.count) 篇文档").captioned()
+            }
+            if ids.isEmpty && docs.isEmpty {
+                Text(level == .single ? "本次没有提供历史、记忆、文档或工作区名称。" : "本次没有提供记忆和文档。").captioned().padding(.vertical, 5)
+            }
+            ForEach(state.memories.filter { ids.contains($0.id) }) { m in
+                Button {
+                    ws.present(.memory(m, m.category, false))
+                } label: {
+                    HStack {
+                        Pill(m.category.label + " \(m.id)", .leaf)
+                        Text(m.body).lineLimit(3).multilineTextAlignment(.leading)
+                        Spacer()
+                    }.padding(8)
+                }.buttonStyle(Hover())
+            }
+            ForEach(state.docs.filter { docs.contains($0.id) }) { d in
+                Quiet(d.title, "doc.text", tint: .dusk) { ws.present(.reader(d.id)) }
+            }
+            Rule()
+            Quiet("调整这段对话的上下文", "slider.horizontal.3") { ws.present(.level) }
+        }
+    }
+}

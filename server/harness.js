@@ -1,12 +1,13 @@
 import { classify } from './decision.js'
 import { pluginAction } from './plugin-actions.js'
-import { converse, recap, kindName, stamp } from './context.js'
+import { converse, recap, kindName, stamp, contextLevel, levels } from './context.js'
 import { need, safeError, UserError } from './errors.js'
 
 const guide = [
   '「/插件」看已有功能，或直接说「帮我加一个功能，每天整理…」。',
   '「#旅行手记」切换工作区，或「#代码工坊 请求」只借用一次。',
   '「/新建 泉州之行 旅行」创建空间，「/空间」查看全部。',
+  '「/上下文 工作区记忆」「/上下文 仅本对话」「/上下文 仅本条」切换。临时独立提问用「/单问 问题」。',
   '「/新对话」「/对话」「/继续 2」管理当前空间的对话。',
   '「记下 巷口吃了面线糊」「计划 明天看海」「笔记 展馆周一休息」。',
   '「偏好 常喝手冲」跨空间共享。「/找 胡椒」查记忆，「/回顾」只串联亲历。',
@@ -138,7 +139,9 @@ export function createHarness({
   }
   async function turn({ s, text, image, via, mode, at, range, signal }) {
     let photo, source
-    const parsed = mode === 'auto' ? parseInput(text) : {}
+    const level = mode === 'auto' && /^\/单问(?:\s|$)/.test(text) ? 'single' : contextLevel(db, s)
+    const literal = mode === 'auto' && level === 'single' && !text.startsWith('/')
+    const parsed = mode === 'auto' && !literal ? parseInput(text) : {}
     const save = (kind, body) => {
       const memory = db.remember(s, body, kind, photo, { at, source })
       return local(
@@ -153,6 +156,7 @@ export function createHarness({
       if (image) photo = db.photo(image)
       source = db.say(s, 'user', text, photo, {
         via: via === 'mac' ? 'mac' : 'wechat',
+        level,
         local: !!(parsed.kind || parsed.op || image || mode !== 'auto'),
       })
       if (image || parsed.kind || mode === 'moment')
@@ -160,13 +164,16 @@ export function createHarness({
     })
     if (!result)
       try {
-        const args = { db, s, text, before: source, config, signal, model, range }
-        result = await pluginAction({ text, plugins, jobs, s, via, signal, mode })
+        const args = { db, s, text, before: source, config, signal, model, range, level }
+        if (!literal) result = await pluginAction({ text, plugins, jobs, s, via, signal, mode })
         let { op, body } = parsed
         if (['codex', 'agy', 'document'].includes(mode)) {
           op = mode
           body = text
         }
+        // A plain independent question does not pass through classification,
+        // automatic travel capture or model-selected tools.
+        if (!result && !op && level === 'single') op = 'chat'
         if (!result && !op) {
           const noQuestion =
             !/[?？]|请问|如何|推荐|怎么|哪里|什么|会不会|有没有|打算|准备|想去|明天|预计|计划|能否|如果|吗[。！!]*$/.test(
@@ -177,7 +184,7 @@ export function createHarness({
             /(刚才|刚刚|刚到|去了|吃了|喝了|走过|看到了|拍了|逛了|住在|到达了|路过了|今天.{0,18}了)/.test(
               text,
             )
-          if (s.type === 'travel' && lived) result = save('moment', text)
+          if (level === 'space' && s.type === 'travel' && lived) result = save('moment', text)
           else if (
             /^(?:帮我|请|可以帮我|麻烦你)(?:开发|实现|编写代码|写个程序|搭建|修复|修改代码|重构)/.test(text)
           )
@@ -194,12 +201,27 @@ export function createHarness({
           if (op === 'plugin') {
             result = await pluginAction({ text, plugins, jobs, s, via, signal, mode: 'plugin' })
           }
-          if (op === 'moment' && s.type === 'travel' && noQuestion) result = save('moment', text)
+          if (op === 'moment' && level === 'space' && s.type === 'travel' && noQuestion)
+            result = save('moment', text)
           if (op === 'moment') op = 'chat'
           body ??= text
         }
         if (!result)
           switch (op) {
+            case '单问':
+              need(body, '请在 /单问 后写下问题。这条不读取历史或记忆。')
+              result = await converse({ ...args, text: body })
+              break
+            case '上下文': {
+              const target = Object.keys(levels).find((key) => levels[key] === body)
+              need(!body || target, '可选 工作区记忆、仅本对话、仅本条。')
+              result = local(
+                '当前对话使用「' +
+                  levels[contextLevel(db, s, target)] +
+                  '」。\n/上下文 工作区记忆、/上下文 仅本对话、/上下文 仅本条。\n仅影响对话和文档起草。明确指令和插件仍按各自权限运行。对话保存在 Mac 上。',
+              )
+              break
+            }
             case 'chat':
               result = await converse(args)
               break
@@ -385,6 +407,7 @@ export function createHarness({
     // Do not send their raw arguments to the conversation model on the next turn.
     if (result.meta?.local || result.meta?.error || result.meta?.job || result.meta?.memory)
       db.run("UPDATE messages SET meta=json_set(meta,'$.local',json('true')) WHERE id=?", source)
+    result.meta = { ...result.meta, level }
     const message = db.say(s, 'assistant', result.body, null, result.meta)
     return { ...result, message }
   }

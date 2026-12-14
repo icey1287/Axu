@@ -78,7 +78,7 @@ struct NoteForm: View {
             } else {
                 var values: Params = [
                     "space": space,
-                    "text": kind.command + " " + (bodyText.trimmed.isEmpty ? "一张照片" : bodyText.trimmed),
+                    "text": "/" + kind.command + " " + (bodyText.trimmed.isEmpty ? "一张照片" : bodyText.trimmed),
                     "at": when.ms,
                 ]
                 if let image { values["image"] = image.base64EncodedString() }
