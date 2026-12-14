@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { config } from '../server/config.js'
 import { openStore } from '../server/store.js'
 import { createHarness } from '../server/harness.js'
-if (!config.key) throw Error('请先配置 AXU_API_KEY')
+import { canChat } from '../server/model-settings.js'
+if (!canChat(config)) throw Error('请先在设置里选择主对话方式')
 const dir = mkdtempSync(join(tmpdir(), 'axu-context-'))
 const db = openStore(dir)
 const h = createHarness({ config, db })
@@ -19,9 +20,9 @@ try {
   await send('记下 候船厅有架钢琴。我把那首夜曲弹完了。')
   await send('计划 明天去灯塔看日出')
   db.doc(db.space(2), '书店暗号', '书店暗号是橘子电车。')
-  const answer = await send('我在候船厅弹了什么？我喜欢哪位作曲家？只回答这两个问题并附记忆编号。')
+  const answer = await send('我在候船厅弹了什么？我喜欢哪位作曲家？只回答这两个问题。')
   console.log('分层记忆', answer.body.slice(0, 180))
-  const tool = await send('请用 searchLocal 检索“书店暗号”四个字，从文档中找出暗号。只返回暗号。')
+  const tool = await send('请从文档里找出“书店暗号”。只返回暗号。')
   console.log('文档检索', tool.body.slice(0, 90))
   const doc = await send('/文档 帮我写一份 80 字以内的海边出行清单，含防晒提醒')
   console.log('本地文档', db.readDoc(doc.meta.doc).title)

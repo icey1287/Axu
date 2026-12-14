@@ -9,6 +9,9 @@ import { createWeixin } from './weixin.js'
 import { setTimeout as delay } from 'node:timers/promises'
 
 export function createRuntime(config, dependencies = {}) {
+  const closing = new AbortController()
+  const calls = new Set()
+  config.agentScope = { signal: closing.signal, calls }
   const db = openStore(config.home, dependencies.changed)
   let wx
   const options = { ...dependencies, db, config, notify: (owner, body) => wx?.notify(owner, body) }
@@ -32,13 +35,21 @@ export function createRuntime(config, dependencies = {}) {
   async function close() {
     if (stopped) return
     stopped = true
+    closing.abort()
     stopObserving?.()
     wx.close()
     harness.close()
     jobs.close()
     watches.close()
     routines.close()
-    while (wx.busy() || harness.busy().length || jobs.busy() || watches.busy() || routines.busy())
+    while (
+      calls.size ||
+      wx.busy() ||
+      harness.busy().length ||
+      jobs.busy() ||
+      watches.busy() ||
+      routines.busy()
+    )
       await delay(20)
     db.close()
   }

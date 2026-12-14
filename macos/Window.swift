@@ -262,6 +262,12 @@ struct Home: View {
                 VStack(alignment: .leading, spacing: 0) {
                     hero(width: width, height: artHeight)
                     Composer(state: state, large: true)
+                    if !state.system.modelReady {
+                        HStack(spacing: 4) {
+                            Quiet("配置对话模型", "sparkles", tint: .burnt) { ws.present(.models(false)) }
+                            Text("可以直接用已登录的 Agent，离线也能记事。").captioned()
+                        }.padding(.top, 8)
+                    }
                     HStack {
                         Text("从这里开始").font(.system(size: 15.5, weight: .semibold))
                         Spacer()

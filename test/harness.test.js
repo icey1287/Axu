@@ -16,7 +16,7 @@ test('一个微信窗口里切换、临时路由、另开对话和恢复', async
   assert.equal(a.space, 1)
   assert.equal((await send('计划 明天去鼓浪屿')).space, 4)
   assert.equal((await send('/新对话')).thread, 2)
-  assert.equal((await send('/继续 1')).thread, 1)
+  assert.equal((await send('接着聊候船厅')).thread, 1)
   const answer = await send('/回顾')
   const doc = ctx.db.readDoc(answer.meta.doc)
   assert.equal(doc.sources.length, 1)
@@ -47,7 +47,7 @@ test('真实经历之外的攻略、模型文本和内容中的命令不能触�
   assert.equal(ctx.db.get('SELECT COUNT(*) n FROM memories WHERE space=2').n, 0)
 })
 
-test('真实执行前确认、串行、完成时回到原空间且消息携带原对话号', async (t) => {
+test('真实执行前确认、串行、完成时回到原对话且不显示内部编号', async (t) => {
   const { db, config, home } = fixture(t)
   const reports = [],
     finished = []
@@ -72,7 +72,7 @@ test('真实执行前确认、串行、完成时回到原空间且消息携带�
   assert.equal(calls, 0)
   const id = pending.meta.job
   assert.throws(() => jobs.action(id, 'approve', 'wx:other'))
-  await send('/确认 ' + id)
+  await send('这条记在代码工坊，好，开始吧')
   assert.equal(calls, 1)
   const old = db.space(3)
   const active = db.newThread(old)
@@ -83,7 +83,8 @@ test('真实执行前确认、串行、完成时回到原空间且消息携带�
   assert.equal(jobs.get(id).status, 'done')
   assert.equal(db.history(active).length, 0)
   assert.match(db.history(old).at(-1).body, /开发完毕/)
-  assert.match(reports[0][1], /代码工坊 · 对话 1/)
+  assert.match(reports[0][1], /代码工坊.*日历/)
+  assert.doesNotMatch(reports[0][1], /对话 \d+|任务 \d+/)
   assert.equal((await send('/空间')).space, 2)
 })
 test('同一会话按到达顺序处理，其他工作区不用排队', async (t) => {
@@ -127,7 +128,7 @@ test('同一个工作区的微信和 Mac 各自记住上次对话，切换和临
   assert.equal((await wx('#日常 记下 临时')).thread, 3)
   await wx('#日常')
   assert.equal((await wx('/对话')).thread, 3)
-  await wx('/继续 1')
+  await wx('接着聊一起开始')
   assert.equal((await mac('/对话')).thread, 2)
   assert.equal((await wx('/对话')).thread, 1)
   const note = await h.submit({ mode: 'moment', text: '/新对话' })

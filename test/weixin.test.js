@@ -112,10 +112,65 @@ test('演示中的微信消息经过收发队列和插件，临时练琴不影�
   assert.equal(turns.at(-1).practice[0].piece, '夜曲')
 })
 
-test('微信派工要等确认，桌面回执返回后先试跑，明确启用才写入', async () => {
+test('微信派工和启用都能直接说好，自动检查通过就能用', async () => {
   const stream = await desktopStory()
-  assert.match(stream[1].text, /确认 1/)
-  assert.match(stream[4].text, /尚未启用/)
-  assert.match(stream[6].text, /没有写入/)
-  assert.match(stream[10].text, /交通 · 船票/)
+  assert.match(stream[1].text, /开始吗/)
+  assert.equal(stream[2].text, '好，开始吧')
+  assert.doesNotMatch(JSON.stringify(stream), /[a-f0-9]{10,}|\/|任务\s*\d|对话\s*\d|ext-/)
+  assert.match(stream[4].text, /要启用吗/)
+  assert.equal(stream[5].text, '好')
+  assert.match(stream[6].text, /已启用/)
+  assert.match(stream[8].text, /交通 · 船票/)
+})
+
+test('微信说停止生成立即打断本人的后台回复，不排到生成结束后，不误停 Mac 或其他账号', async (t) => {
+  const { createHarness } = await import('../server/harness.js')
+  const ctx = fixture(t)
+  ctx.db.pref('wx.account', user)
+  const started = Promise.withResolvers()
+  const harness = createHarness({
+    ...ctx,
+    config: { key: 'fake' },
+    model: async (c, system, text, { signal }) => {
+      const wait = blocked(signal)
+      started.resolve(signal)
+      return wait
+    },
+  })
+  const sent = []
+  const wx = createWeixin({
+    ...ctx,
+    submit: harness.submit,
+    api: async ({ endpoint, body, signal }) => {
+      if (endpoint === 'getupdates') return blocked(signal)
+      sent.push(body.msg.item_list[0].text_item.text)
+    },
+  })
+  wx.start()
+  const envelope = (id, text) => ({
+    ...message,
+    message_id: id,
+    item_list: [{ type: 1, text_item: { text } }],
+  })
+  const pending = wx.receive({ msgs: [envelope('a', '讲一个长故事')] })
+  const cancel = envelope('b', '停止生成')
+  try {
+    const signal = await started.promise
+    await wx.receive({ msgs: [{ ...cancel, from_user_id: 'someone-else' }] })
+    assert.equal(signal.aborted, false)
+    await wx.receive({ msgs: [cancel, cancel] })
+    assert.equal(signal.aborted, true)
+    await pending
+    await wx.flush()
+    assert.equal(sent.length, 1)
+    assert.match(sent[0], /已停止生成/)
+    assert.equal(ctx.db.history(ctx.db.space(1), 10).length, 2)
+    await wx.receive({ msgs: [envelope('c', '/停止')] })
+    await wx.flush()
+    assert.match(sent[1], /没有正在生成/)
+  } finally {
+    harness.close()
+    wx.close()
+    await pending
+  }
 })

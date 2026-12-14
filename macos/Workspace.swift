@@ -18,6 +18,7 @@ import UniformTypeIdentifiers
     @Published var limit = 60
     private var target: Params = [:]
     private var sequence = 0
+    private var appliedSequence = 0
     private var noticeTask: Task<Void, Never>?
     private var refreshing = false
     private var queued = false
@@ -83,8 +84,16 @@ import UniformTypeIdentifiers
         var params = target
         params["limit"] = limit
         let value = try await link.call("state", params, as: Snapshot.self)
-        guard sequence == nonce else { return }
+        // Background refreshes can start while an explicit save is awaiting
+        // its state. Apply in response order, excluding superseded destinations.
+        guard nonce > appliedSequence,
+            (target["space"] as? Int ?? value.space.id) == value.space.id,
+            (target["thread"] as? Int ?? value.space.thread) == value.space.thread
+        else { return }
+        appliedSequence = nonce
+        let first = snapshot == nil
         snapshot = value
+        if first && value.system.needsSetup && panel == nil { present(.models(true)) }
         target = value.space.params
         failure = ""
         unseen = false
@@ -109,6 +118,9 @@ import UniformTypeIdentifiers
         if section == .plugins || section == .tasks { refresh() }
     }
     func present(_ route: Panel?) {
+        if case .models(true) = panel {
+            perform { [self] in try await link.act("skipSetup") }
+        }
         notice = ""
         panelID = UUID()
         panel = route
@@ -161,7 +173,7 @@ import UniformTypeIdentifiers
         let source = s.key
         var request = s.params.merging(extra) { _, new in new }
         request["text"] = text
-        request["mode"] = value.mode.rawValue
+        request["mode"] = extra["mode"] as? String ?? value.mode.rawValue
         if let image = value.picture { request["image"] = image.base64EncodedString() }
         pending[source] = value
         if custom == nil { drafts.removeValue(forKey: source) }

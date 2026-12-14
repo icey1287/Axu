@@ -16,6 +16,7 @@ export const channelFor = (account) =>
 export function createWeixin({ db, config, submit, api = request, photo = readImage }) {
   let account = db.pref('wx.account')
   let live,
+    currentTurn,
     login,
     flushing = false,
     draining = false
@@ -172,6 +173,7 @@ export function createWeixin({ db, config, submit, api = request, photo = readIm
   function receive(payload) {
     if (!account) return
     const owner = channelFor(account)
+    let interrupt = false
     db.atomic(() => {
       for (const msg of payload.msgs || []) {
         if (
@@ -193,12 +195,27 @@ export function createWeixin({ db, config, submit, api = request, photo = readIm
         if (db.get('SELECT id FROM seen WHERE id=?', id)) continue
         db.run('INSERT INTO seen(id,at) VALUES(?,?)', id, Date.now())
         if (msg.context_token) account.context = msg.context_token
+        // An interrupt must bypass the serialized inbox, but only after sender
+        // verification and deduplication. It never targets an unrelated Mac turn.
+        if (
+          msg.item_list?.length === 1 &&
+          /^(?:\/停止|(?:请|帮我)?(?:停止生成|停止回复|别再生成了|先停一下|停一下|停下吧|停止回答))[！。!]*$/.test(
+            msg.item_list[0].text_item?.text?.trim(),
+          )
+        ) {
+          interrupt = true
+          continue
+        }
         db.run('INSERT INTO inbox(owner,payload) VALUES(?,?)', owner, JSON.stringify(msg.item_list || []))
       }
       if (payload.get_updates_buf) account.cursor = payload.get_updates_buf
       db.pref('wx.account', account)
       db.run('DELETE FROM seen WHERE at<?', Date.now() - 30 * 86400000)
     })
+    if (interrupt) {
+      if (currentTurn?.owner === owner) currentTurn.controller.abort()
+      else notify(owner, '没有正在生成的微信回复。已交给桌面的任务请在桌面应用中停止。')
+    }
     return drain()
   }
   async function drain() {
@@ -229,7 +246,14 @@ export function createWeixin({ db, config, submit, api = request, photo = readIm
           const image = img ? await photo(img, signal) : undefined
           need(text || image, '请发送文字、带文字转写的语音或照片。')
           signal.throwIfAborted()
-          const answer = await submit({ text, image, via })
+          const controller = new AbortController()
+          currentTurn = { owner: via, controller }
+          const answer = await submit({
+            text,
+            image,
+            via,
+            signal: AbortSignal.any([signal, controller.signal]),
+          })
           const space = db.space(answer.space)
           const links = answer.meta.links
             ?.slice(0, 3)
@@ -244,6 +268,8 @@ export function createWeixin({ db, config, submit, api = request, photo = readIm
             (links ? '\n\n' + links : '')
         } catch (e) {
           reply = safeError(e, '暂时无法处理，请在 Mac 上查看。')
+        } finally {
+          currentTurn = undefined
         }
         if (!signal.aborted && active === account) {
           db.run('DELETE FROM inbox WHERE id=?', row.id)

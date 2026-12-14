@@ -1,9 +1,14 @@
 import { config as c } from '../server/config.js'
 import { decide } from '../server/decision.js'
 import { complete } from '../server/model.js'
-if (!c.key) throw Error('请先配置 AXU_API_KEY')
+import { canChat } from '../server/model-settings.js'
+import { isAgent } from '../server/chat-agents.js'
+if (!canChat(c)) throw Error('请先在设置里选择主对话方式')
 for (const [model, probe] of [
-  [c.model, async () => !!(await complete(c, 'You are a helpful assistant.', '只返回 OK'))],
+  [
+    isAgent(c.backend) ? c.backend : c.model,
+    async () => !!(await complete(c, 'You are a helpful assistant.', '只返回 OK')),
+  ],
   [
     c.router,
     async () => !!(await decide(c, '你好', { chat: '日常对话', note: '笔记' })).answers?.intent?.choice,

@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createJobs } from '../server/jobs.js'
 import { fixture } from './helpers.js'
 
-test('更换模型供应商后不把密钥和文本发给旧的决策端点', () => {
+test('主对话与可选意图服务各自使用独立端点', () => {
   const settings = (env) =>
     JSON.parse(
       execFileSync(
@@ -19,22 +19,20 @@ test('更换模型供应商后不把密钥和文本发给旧的决策端点', ()
         { env: { AXU_CONFIG: '/dev/null', ...env }, encoding: 'utf-8' },
       ),
     )
-  assert.deepEqual(settings({}), ['intern-decision-4b', 'https://discovery-api.intern-ai.org.cn'])
-  const custom = { AXU_BASE: 'https://llm.example.com/v1' }
-  assert.deepEqual(settings(custom), ['', 'https://llm.example.com'])
-  assert.equal(
+  assert.deepEqual(settings({}), ['', 'https://discovery-api.intern-ai.org.cn'])
+  assert.equal(settings({ AXU_API_KEY: 'main-only' })[0], '')
+  const custom = { AXU_BASE: 'https://llm.example.com/v1', AXU_API_KEY: 'main-only' }
+  assert.deepEqual(settings(custom), ['', 'https://discovery-api.intern-ai.org.cn'])
+  assert.deepEqual(
     settings({
       ...custom,
+      AXU_ROUTER_ENABLED: 'true',
+      AXU_ROUTER_KEY: 'intent-only',
       AXU_ROUTER: 'custom',
-      AXU_ROUTER_BASE: 'https://discovery-api.intern-ai.org.cn',
-    })[0],
-    '',
+      AXU_ROUTER_BASE: 'https://intent.example',
+    }),
+    ['custom', 'https://intent.example'],
   )
-  assert.equal(
-    settings({ ...custom, AXU_ROUTER: 'custom', AXU_ROUTER_BASE: 'https://llm.example.com' })[0],
-    'custom',
-  )
-  assert.equal(settings({ AXU_ROUTER: '' })[0], '')
 })
 
 test('仅模拟 Desktop 回执，接单与执行结果分开，后续请求保留原线程', async (t) => {

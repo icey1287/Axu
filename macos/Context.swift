@@ -25,12 +25,12 @@ struct ContextForm: View {
                     }.padding(15).surface(selected ? Color.cardTints[3] : .white, radius: 13)
                 }.buttonStyle(Lift())
             }
-            Text("仅影响问答和文档起草。文字仍会发给模型并保存在本机。以 / 开头的指令、插件和桌面任务按各自权限处理。")
+            Text("文字仍会发给所选模型并保存在本机。选「仅本条」时，直接输入的文字只用于问答。插件和桌面任务可用输入框里的菜单选择。")
                 .captioned().fixedSize(horizontal: false, vertical: true)
-            Quiet("只想问这一次？用 /单问", "arrow.up.right", tint: .burnt) {
+            Quiet("这次提问不带上下文", "arrow.up.right", tint: .burnt) {
                 ws.present(nil)
-                if !ws.draft.text.hasPrefix("/单问 ") {
-                    ws.draft.text = "/单问 " + ws.draft.text
+                if !ws.draft.text.hasPrefix("单独问一下，") {
+                    ws.draft.text = "单独问一下，" + ws.draft.text
                 }
                 ws.draft.mode = .auto
                 ws.focusToken += 1
@@ -60,7 +60,7 @@ struct ResponseSources: View {
                     ws.present(.memory(m, m.category, false))
                 } label: {
                     HStack {
-                        Pill(m.category.label + " \(m.id)", .leaf)
+                        Pill(m.category.label, .leaf)
                         Text(m.body).lineLimit(3).multilineTextAlignment(.leading)
                         Spacer()
                     }.padding(8)

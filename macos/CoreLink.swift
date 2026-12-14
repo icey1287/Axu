@@ -41,7 +41,10 @@ enum LocalRuntime {
             env["AXU_HOME"] = home.appendingPathComponent("data").path
             env["AXU_PLUGINS"] = home.appendingPathComponent("plugins").path
             env["AXU_PROJECTS"] = home.appendingPathComponent("projects").path
-            env["AXU_API_KEY"] = ""
+            // UI verification must never probe a real account.
+            for agent in ["CODEX", "DSH", "AGY"] {
+                env["AXU_CHAT_" + agent] = home.appendingPathComponent("fixture-" + agent + ".mjs").path
+            }
         #endif
         p.environment = env
         p.standardError = FileHandle.standardError

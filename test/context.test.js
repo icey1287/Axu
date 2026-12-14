@@ -153,3 +153,50 @@ test('Markdown 和照片包保留全部亲历和原图，独立文档没有失�
   assert.deepEqual(Buffer.from(archive['photos/6.png']), photo)
   assert.match(Buffer.from(archive['journal.md']).toString(), /photos\/6.png/)
 })
+
+test('微信、Mac 流式预览和保存的回复只显示正文，原话链接留在来源卡片', async (t) => {
+  const ctx = fixture(t)
+  const s = ctx.db.space(1)
+  const ref = ctx.db.remember(s, '在候船厅弹了夜曲', 'moment')
+  const pieces = []
+  const h = createHarness({
+    ...ctx,
+    config: { key: 'fake' },
+    preview: (_, part) => pieces.push(part),
+    model: async (_, sys, question, { onText }) => {
+      const answer = '你在候船厅弹了夜曲 [记忆 ' + ref + ']。'
+      onText?.(answer.slice(0, -2))
+      return answer
+    },
+  })
+  for (const via of ['mac', 'wx:friend']) {
+    const result = await h.submit({ via, text: '我在候船厅弹了什么？' })
+    assert.equal(result.body, '你在候船厅弹了夜曲。')
+    assert.deepEqual(result.meta.refs, [ref])
+    assert.equal(ctx.db.history(s).at(-1).body, result.body)
+  }
+  assert.deepEqual(pieces, ['你在候船厅弹了夜曲'])
+})
+
+test('普通聊天和指定的润色失败时直接说明问题，不拿记忆片段替答或生成另一份作品', async (t) => {
+  const ctx = fixture(t)
+  const { db } = ctx
+  db.remember(db.space(1), '在候船厅见到了小猫')
+  const h = createHarness({
+    ...ctx,
+    config: { key: 'fake' },
+    model: async () => {
+      throw Object.assign(Error(), { statusCode: 429 })
+    },
+  })
+  const reply = await h.submit({ text: '候船厅里有什么？' })
+  assert.match(reply.body, /额度/)
+  assert.doesNotMatch(reply.body, /小猫/)
+  const failed = await h.submit({ text: '整理回忆册', mode: 'recap', polish: true })
+  assert.ok(failed.meta.error)
+  assert.match(failed.body, /额度/)
+  assert.equal(db.get('SELECT count(*) n FROM docs').n, 0)
+  const original = await h.submit({ text: '整理回忆册', mode: 'recap' })
+  assert.match(original.body, /小猫/)
+  assert.equal(db.get('SELECT count(*) n FROM docs').n, 1)
+})

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, resolve, sep, dirname, basename } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { rememberQuestion, taskTitle } from './followups.js'
+import { review } from './plugin-actions.js'
 import { homedir } from 'node:os'
 import { need, safeError } from './errors.js'
 import { dispatchCodex, dispatchAntigravity, executable, sidecarReady } from './desktop.js'
@@ -21,7 +22,7 @@ export function projectFolder(c, dir) {
   return path
 }
 export const jobQuery =
-  'SELECT j.*,d.external,d.cursor,d.marker,d.phase,d.plugin FROM jobs j LEFT JOIN desktop d ON d.job=j.id '
+  'SELECT j.*,d.external,d.cursor,d.marker,d.phase,d.plugin,d.purpose FROM jobs j LEFT JOIN desktop d ON d.job=j.id '
 export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins }) {
   const current = new Map()
   let closed = false
@@ -33,12 +34,16 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
     db.pref('project.' + s.id, path)
     return pathFor(s)
   }
-  function create(s, agent, prompt, via = 'mac', plugin = null) {
+  function create(s, agent, prompt, via = 'mac', plugin = null, purpose = 'development') {
     need(['codex', 'agy'].includes(agent), '不支持的执行器')
     if (!runAgent) {
       if (agent === 'codex')
         need(executable(c.codex) && executable(c.python), '请安装 Codex Desktop 与 Python 3.9 或更高版本')
-      else need(sidecarReady(c, s.id), '请先在设置中连接此工作区的 Antigravity Desktop。')
+      else
+        need(
+          !db.pref('sidecarDisconnected.' + s.id) && sidecarReady(c, s.id),
+          '请先在设置中连接此工作区的 Antigravity Desktop。',
+        )
     }
     need(prompt?.trim(), '请说明希望它完成的任务')
     const cwd = plugin ? plugins.pathFor(plugin) : pathFor(s)
@@ -54,16 +59,17 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
         cwd,
       ).lastInsertRowid
       db.run(
-        "INSERT INTO desktop(job,marker,phase,plugin) VALUES(?,?,'pending',?)",
+        "INSERT INTO desktop(job,marker,phase,plugin,purpose) VALUES(?,?,'pending',?,?)",
         id,
-        '【阿序任务 ' + id + ' · ' + randomUUID().slice(0, 8) + '】',
+        '【来自阿序 · ' + new Date().toLocaleString('sv-SE', { hour12: false }) + '】',
         plugin,
+        purpose,
       )
       return id
     })
   }
   const get = (id) => need(db.get(jobQuery + 'WHERE j.id=?', id), '找不到该任务', 404)
-  function write(job, status, result) {
+  function write(job, status, result, question) {
     const s = { ...db.space(job.space), thread: job.thread }
     const title = {
       done: '已返回',
@@ -72,18 +78,24 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
       cancelled: '已取消',
       interrupted: '已中断',
     }[status]
-    const body =
-      (job.agent === 'codex' ? 'Codex' : 'Antigravity') +
-      ' · 任务 ' +
-      job.id +
-      ' ' +
-      title +
-      (result ? '\n\n' + result : '')
+    const body = question
+      ? result
+      : (job.agent === 'codex' ? 'Codex' : 'Antigravity') +
+        ' · 「' +
+        taskTitle(job) +
+        '」' +
+        title +
+        (result ? '\n\n' + result : '')
     db.atomic(() => {
       db.run('UPDATE jobs SET status=?,result=?,finished=? WHERE id=?', status, result, Date.now(), job.id)
-      db.say(s, 'assistant', body, null, { job: job.id, background: true, plugin: job.plugin })
+      const message = db.say(s, 'assistant', body, null, {
+        job: job.id,
+        background: true,
+        plugin: job.plugin,
+      })
+      rememberQuestion(db, s, job.via, message, question)
     })
-    if (job.via.startsWith('wx:')) notify(job.via, '【' + s.name + ' · 对话 ' + s.thread + '】' + body)
+    if (job.via.startsWith('wx:')) notify(job.via, '【' + s.name + '】' + body)
   }
   function start() {
     for (const job of db.all(jobQuery + "WHERE j.status='running'")) {
@@ -107,11 +119,12 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
   function previous(job) {
     return db.get(
       jobQuery +
-        "WHERE j.space=? AND j.thread=? AND j.agent=? AND j.cwd=? AND j.id<? AND d.external IS NOT NULL AND (d.phase IN ('queued','started','opened') OR (j.agent='agy' AND j.status='handed')) ORDER BY j.id DESC LIMIT 1",
+        "WHERE j.space=? AND j.thread=? AND j.agent=? AND j.cwd=? AND d.purpose=? AND j.id<? AND d.external IS NOT NULL AND (d.phase IN ('queued','started','opened') OR (j.agent='agy' AND j.status='handed')) ORDER BY j.id DESC LIMIT 1",
       job.space,
       job.thread,
       job.agent,
       job.cwd,
+      job.purpose,
       job.id,
     )?.external
   }
@@ -142,8 +155,11 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
       const title = '[阿序 / ' + scope.name + '] ' + job.prompt.replace(/\s+/g, ' ').slice(0, 44)
       const instruction = job.plugin
         ? plugins.brief(job.plugin, job.prompt)
-        : '请在当前工作区内完成，不上传或外发，不读取凭据。结束时用中文说明产物、验证和限制。\n\n' +
-          job.prompt
+        : job.purpose === 'browser'
+          ? '这是已确认的浏览器查阅任务。只读核对公开资料，返回链接、来源和未能验证的内容。不要修改文件、登录、提交表单、购买或发消息。\n\n' +
+            job.prompt
+          : '请在当前工作区内完成，不上传或外发，不读取凭据。结束时用中文说明产物、验证和限制。\n\n' +
+            job.prompt
       const external = observe ? job.external : previous(job)
       const request = { ...job, instruction, title, external, observe }
       const response = runAgent
@@ -157,12 +173,15 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
       controller.signal.throwIfAborted()
       const { status, result } =
         typeof response === 'string' ? { status: 'done', result: response } : response
-      let text = result
+      let text = result,
+        question
       if (job.plugin && status === 'done') {
-        text = await plugins.stage(job.plugin, result, db.pref('buildBase.' + job.id))
+        const built = await plugins.stage(job.plugin, result, db.pref('buildBase.' + job.id))
+        text = built.body
+        question = review(built.item)
         db.pref('buildBase.' + job.id, null)
       }
-      write(job, status, text)
+      write(job, status, text, question)
     } catch (e) {
       if (closed) return
       if (controller.signal.aborted) write(job, 'handed', '已停止跟踪。桌面任务仍可能运行，请在桌面端停止。')
@@ -172,7 +191,7 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
       if (!closed) queueMicrotask(pump)
     }
   }
-  function action(id, op, via = 'mac') {
+  function action(id, op, via = 'mac', { replying = false } = {}) {
     const job = get(id)
     need(
       via === 'mac' || (job.via === via && (job.plugin || !db.pref('project.' + job.space))),
@@ -193,7 +212,9 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
         op === 'cancel' && ['pending', 'queued'].includes(job.status),
         '已经交给桌面，请在桌面端停止任务。',
       )
-      write(job, 'cancelled', '')
+      if (replying)
+        db.run("UPDATE jobs SET status='cancelled',result='',finished=? WHERE id=?", Date.now(), job.id)
+      else write(job, 'cancelled', '')
     }
     return get(id)
   }

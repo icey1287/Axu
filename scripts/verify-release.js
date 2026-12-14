@@ -57,6 +57,7 @@ const thirdParty = readFileSync(join(core, 'THIRD_PARTY.txt'), 'utf8')
 for (const dep of [
   '@spotify/basic-pitch',
   '@ai-sdk/openai-compatible',
+  '@agentclientprotocol/sdk',
   'quickjs-emscripten-core',
   'playwright-core',
 ])

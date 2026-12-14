@@ -24,7 +24,7 @@ export function terms(text) {
 
 export function openStore(home, changed = () => {}) {
   mkdirSync(home, { recursive: true, mode: 0o700 })
-  const db = new DatabaseSync(join(home, 'axu.sqlite'))
+  const db = new DatabaseSync(join(home, 'library.sqlite'))
   const all = (sql, ...args) => db.prepare(sql).all(...args)
   const get = (sql, ...args) => db.prepare(sql).get(...args)
   const run = (sql, ...args) => {
@@ -45,30 +45,6 @@ export function openStore(home, changed = () => {}) {
     }
   }
   db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'))
-  if (get('PRAGMA user_version').user_version < 1)
-    atomic(() => {
-      if (!get('SELECT id FROM spaces'))
-        db.exec("INSERT INTO spaces(name) VALUES ('日常'),('旅行手记'),('代码工坊')")
-      db.exec(
-        "ALTER TABLE spaces ADD COLUMN type TEXT DEFAULT 'general';" +
-          "UPDATE spaces SET type='travel' WHERE name='旅行手记';" +
-          "UPDATE spaces SET type='code' WHERE name='代码工坊';" +
-          "ALTER TABLE messages ADD COLUMN meta TEXT DEFAULT '{}';" +
-          'ALTER TABLE memories ADD COLUMN source INTEGER;' +
-          "ALTER TABLE docs ADD COLUMN refs TEXT DEFAULT '[]';" +
-          "ALTER TABLE docs ADD COLUMN kind TEXT DEFAULT 'markdown';" +
-          'ALTER TABLE jobs ADD COLUMN cwd TEXT;' +
-          'ALTER TABLE jobs ADD COLUMN finished INTEGER;' +
-          'ALTER TABLE watches ADD COLUMN thread INTEGER DEFAULT 1;' +
-          "ALTER TABLE watches ADD COLUMN via TEXT DEFAULT 'mac';" +
-          "ALTER TABLE watches ADD COLUMN state TEXT DEFAULT 'idle';" +
-          'ALTER TABLE watches ADD COLUMN checked INTEGER;' +
-          'INSERT INTO threads SELECT space,thread,substr(body,1,36),min(at) FROM messages GROUP BY space,thread;' +
-          "INSERT OR IGNORE INTO threads SELECT id,thread,'',0 FROM spaces;" +
-          'PRAGMA user_version=1',
-      )
-      for (const row of all('SELECT id,body FROM memories')) index(row.id, row.body)
-    })
 
   function index(id, text) {
     run('DELETE FROM words WHERE rowid=?', id)
@@ -90,6 +66,14 @@ export function openStore(home, changed = () => {}) {
       return s
     })
   }
+
+  atomic(() => {
+    if (get('SELECT id FROM spaces LIMIT 1')) return
+    create('日常')
+    create('旅行手记', 'travel')
+    create('代码工坊', 'code')
+  })
+
   function pref(key, value) {
     if (value === undefined)
       return JSON.parse(get('SELECT value FROM prefs WHERE key=?', key)?.value ?? 'null')

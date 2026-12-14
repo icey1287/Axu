@@ -75,3 +75,33 @@ test('RSS 和 Atom 保留标题、正文和链接', () => {
   )
   assert.equal(atom.links[0].url, 'https://example.com/abc')
 })
+
+test('请求的摘要失败时保留上次记录，下次继续处理未读更新', async (t) => {
+  const ctx = fixture(t)
+  const s = ctx.db.space(1)
+  let text = '校招公告'
+  let online = true
+  const watches = createWatches({
+    ...ctx,
+    config: { key: 'test' },
+    read: async () => ({ text, links: [], url: 'https://example.org/', title: '公告' }),
+    model: async () => {
+      if (!online) throw Object.assign(Error(), { statusCode: 429 })
+      return '摘要 ' + text
+    },
+  })
+  const id = watches.add(s, { clock: '09:00', url: 'https://example.org/', prompt: '岗位变化' })
+  const check = (day) => watches.tick(new Date(2026, 11, day, 11).getTime())
+  await check(1)
+  const first = watches.get(id).snapshot
+  assert.ok(first)
+  text = '工程实习'
+  online = false
+  await check(2)
+  assert.equal(watches.get(id).state, 'failed')
+  assert.equal(watches.get(id).snapshot, first)
+  assert.match(watches.get(id).result, /额度/)
+  online = true
+  await check(3)
+  assert.match(watches.get(id).result, /摘要 工程实习/)
+})

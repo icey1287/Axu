@@ -78,7 +78,8 @@ struct NoteForm: View {
             } else {
                 var values: Params = [
                     "space": space,
-                    "text": "/" + kind.command + " " + (bodyText.trimmed.isEmpty ? "一张照片" : bodyText.trimmed),
+                    "text": bodyText.trimmed.isEmpty ? "一张照片" : bodyText.trimmed,
+                    "mode": "moment", "recordKind": kind.rawValue,
                     "at": when.ms,
                 ]
                 if let image { values["image"] = image.base64EncodedString() }
@@ -135,11 +136,13 @@ struct RecapForm: View {
                         .system(size: 15.5, weight: .semibold))
                     Text("默认在本机按时间整理原话，计划和攻略不计入。").captioned()
                 }
-                Toggle("另附一段 AI 润色稿", isOn: $polish).disabled(!state.system.hasKey)
+                Toggle("另附一段 AI 润色稿", isOn: $polish).disabled(!state.system.modelReady)
                 if polish { Text("发送选中的亲历文字，照片留在本机。生成的细节需要对照原话核对。").captioned(.burnt) }
                 FormButtons("开始整理", disabled: entries.isEmpty) {
-                    let values: Params = filter ? ["range": ["from": start, "to": end]] : [:]
-                    ws.send(Draft(text: polish ? "/回顾 润色" : "/回顾"), extra: values, openDoc: true)
+                    var values: Params = filter ? ["range": ["from": start, "to": end]] : [:]
+                    values["mode"] = "recap"
+                    values["polish"] = polish
+                    ws.send(Draft(text: polish ? "帮我整理并润色回忆册" : "帮我整理回忆册"), extra: values, openDoc: true)
                 }
             }
         }
@@ -304,7 +307,7 @@ struct AutomationForm: View {
                 Field("插件") {
                     Picker("插件", selection: $selected) {
                         ForEach(state.enabled) { p in
-                            if let m = p.installed { Text("\(m.name)    /\(m.command)").tag(p.slug) }
+                            if let m = p.installed { Text(m.name).tag(p.slug) }
                         }
                     }.labelsHidden().frame(maxWidth: .infinity)
                 }

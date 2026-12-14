@@ -11,10 +11,13 @@ struct Overlay: View {
         case .space: return ("新建工作区", "square.stack.3d.up", "每个工作区有独立的对话、记忆、插件数据和项目目录。", 480)
         case .search: return ("搜索", "magnifyingglass", "", 550)
         case .history: return ("历史对话", "clock.arrow.circlepath", "", 550)
+        case .models(let first):
+            return (first ? "你好，我是阿序" : "对话模型", "sparkles", "", 612)
+        case .executors: return ("桌面任务", "desktopcomputer", "当前工作区 · " + state.space.name, 530)
         case .settings: return ("设置", "slider.horizontal.3", "", 560)
         case .project: return ("项目目录", "folder", "当前工作区 · " + state.space.name, 520)
         case .wechat: return ("微信 ClawBot", "bubble.left.and.bubble.right", "Mac 主动连接腾讯 iLink，无需公网服务器。", 450)
-        case .help: return ("一句话开始", "questionmark.circle", "点一个示例放到输入框，微信里也能用同样的指令。", 585)
+        case .help: return ("一句话开始", "questionmark.circle", "选一句试试。在微信里也可以这样说。", 585)
         case let .memory(item, _, travel):
             return (item != nil ? "编辑记忆" : travel ? "记录旅途" : "记一笔", "book.closed", "", 510)
         case .recap: return ("生成回忆册", "book", "只整理「\(state.space.name)」里实际发生过的记录，按当时的日期和照片串起来。", 490)
@@ -38,6 +41,10 @@ struct Overlay: View {
         case .confirm(let title, let detail, _): return (title, "exclamationmark.triangle", detail, 435)
         }
     }
+    private var maximumHeight: CGFloat {
+        if case .models = panel { return bodyHeight + 146 }
+        return bodyHeight + (header.2.isEmpty ? 70 : 136)
+    }
     var body: some View {
         GeometryReader { geometry in
             ZStack {
@@ -56,21 +63,27 @@ struct Overlay: View {
                         Spacer(minLength: 0)
                         DotButton("xmark", "关闭") { ws.present(nil) }.keyboardShortcut(.cancelAction)
                     }.padding(.horizontal, 25).padding(.top, 23).padding(.bottom, 18)
-                    ScrollView {
-                        content.frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 25).padding(.bottom, 24)
-                            .background(
-                                GeometryReader { proxy in
-                                    Color.clear.preference(key: DialogHeight.self, value: proxy.size.height)
-                                })
+                    if case .models = panel {
+                        content.onPreferenceChange(DialogHeight.self) { size in
+                            if size > 0 && abs(bodyHeight - size) > 0.5 { bodyHeight = ceil(size) }
+                        }
+                    } else {
+                        ScrollView {
+                            content.frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 25).padding(.bottom, 24)
+                                .background(
+                                    GeometryReader { proxy in
+                                        Color.clear.preference(key: DialogHeight.self, value: proxy.size.height)
+                                    })
+                        }
+                        .onPreferenceChange(DialogHeight.self) { size in
+                            if size > 0 && abs(bodyHeight - size) > 0.5 { bodyHeight = ceil(size) }
+                        }
+                        .frame(maxHeight: bodyHeight)
+                        .scrollBounceBehavior(.basedOnSize)
                     }
-                    .onPreferenceChange(DialogHeight.self) { size in
-                        if size > 0 && abs(bodyHeight - size) > 0.5 { bodyHeight = ceil(size) }
-                    }
-                    .frame(maxHeight: bodyHeight)
-                    .scrollBounceBehavior(.basedOnSize)
                 }.frame(width: min(geometry.size.width - 45, header.3))
-                    .frame(maxHeight: min(bodyHeight + (header.2.isEmpty ? 70 : 136), geometry.size.height - 76))
+                    .frame(maxHeight: min(maximumHeight, geometry.size.height - 76))
                     .clipShape(RoundedRectangle(cornerRadius: 20))
                     .background(
                         RoundedRectangle(cornerRadius: 20).fill(.white).shadow(
@@ -82,6 +95,8 @@ struct Overlay: View {
         switch panel {
         case .space: SpaceForm()
         case .history, .search: SearchForm(state: state)
+        case .models(let first): ModelForm(info: state.system, welcome: first)
+        case .executors: ExecutorsForm(state: state)
         case .settings: SettingsForm(state: state)
         case .project: ProjectForm(state: state)
         case .wechat: WeixinForm(state: state)
@@ -112,7 +127,7 @@ struct Overlay: View {
         }
     }
 }
-private struct DialogHeight: PreferenceKey {
+struct DialogHeight: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
@@ -212,8 +227,8 @@ struct BuildForm: View {
                 }
             }
             Label("发送需求和插件规范，更新时附上当前插件源码。", systemImage: "checkmark.shield").captioned()
-            FormButtons("生成派工单", disabled: text.trimmed.isEmpty || text.utf16.count > 5000) {
-                ws.send(Draft(text: (slug.map { "/更新插件 \($0) " } ?? "/开发插件 ") + text.trimmed))
+            FormButtons("准备开发", disabled: text.trimmed.isEmpty || text.utf16.count > 5000) {
+                ws.send(Draft(text: text.trimmed, mode: .plugin), extra: slug.map { ["updatePlugin": $0] } ?? [:])
             }
         }
     }
@@ -238,7 +253,12 @@ struct PluginReview: View {
         details = ""
         let p: Params = ["action": op, "slug": item.slug, "hash": fingerprint, "input": input]
         ws.perform {
-            defer { running = false }
+            defer {
+                running = false
+                #if AXU_DEMO
+                    demoCompletedAction = op
+                #endif
+            }
             switch op {
             case "source":
                 if !code.isEmpty {
@@ -268,21 +288,20 @@ struct PluginReview: View {
             if let m = item.manifest {
                 HStack {
                     PluginMark(slug: item.slug)
-                    Pill("/" + m.command, .burnt)
+                    Pill(item.bundled ? "内置插件" : "本机插件", .burnt)
                     Pill("v" + m.version)
                     if let live = item.installed {
                         Pill((item.enabled ? "正在用 " : "已停用 ") + "v" + live.version, .leaf)
                     }
                     Spacer()
-                    Text(String(fingerprint.prefix(12))).font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(Color.hint).textSelection(.enabled)
+
                 }
                 HintBlock {
                     Text("此版本可以做什么").font(.system(size: 13, weight: .semibold))
                     Text(
                         item.permissionLabels.isEmpty ? "无需额外权限" : item.permissionLabels.joined(separator: "  ·  ")
                     ).captioned(.ink)
-                    if !m.triggers.isEmpty { Text("触发词  " + m.triggers.joined(separator: "、")).captioned() }
+                    Text("可以说「" + m.illustration + "」").captioned()
                     if !m.domains.isEmpty { Text("允许访问  " + m.domains.joined(separator: "、")).captioned(.burnt) }
                     if m.permissions.contains("model") { Text("允许向对话模型发送文字。").captioned(.burnt) }
                     if m.permissions.contains("web") { Text("插件可把参数放入获准域名的请求，请核对源码和数据范围。").captioned(.burnt) }
@@ -309,12 +328,12 @@ struct PluginReview: View {
                         }
                         .frame(height: 210).surface(.paper, radius: 9)
                     }
-                    Field("隔离试跑", hint: "空白存储和模拟数据，不联网，也不保存本次操作。") {
+                    Field("试用", hint: "用临时数据试一试，这里的操作不会留下记录。") {
                         HStack {
-                            TextField("命令参数", text: $input).textFieldStyle(.plain).fieldSurface().onSubmit {
+                            TextField("想试着输入什么？", text: $input).textFieldStyle(.plain).fieldSurface().onSubmit {
                                 run("preview")
                             }
-                            Push("试跑") { run("preview") }
+                            Push("试一试") { run("preview") }
                         }
                     }
                     if let result {
@@ -335,10 +354,10 @@ struct PluginReview: View {
                 Spacer()
                 if item.enabled { Push("停用") { run("disable") } }
                 if (item.changed || !item.enabled) && item.hash != nil {
-                    Push(item.active != nil && item.changed ? "启用新版" : "确认启用", primary: true) { run("enable") }
+                    Push(item.active != nil && item.changed ? "启用新版" : "启用", primary: true) { run("enable") }
                         .disabled(item.hash != fingerprint)
                 } else if let m = item.installed, item.enabled {
-                    Push("使用插件", primary: true) { ws.insert("/" + m.command + " ") }
+                    Push("使用插件", primary: true) { ws.insert(m.starter) }
                 }
             }
         }.disabled(running)

@@ -1,8 +1,9 @@
 export async function decide(c, state, criteria, signal) {
+  if (!c.router || !c.routerKey || !c.routerBase) throw Error('请先配置 System One')
   const timeout = AbortSignal.timeout(6000)
   const res = await fetch(c.routerBase + '/v1/systemone', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + c.key },
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + c.routerKey },
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     redirect: 'error',
     body: JSON.stringify({
@@ -32,7 +33,7 @@ const criteria = {
 }
 
 export async function classify(c, text, signal) {
-  if (!c.key || !c.router) return 'chat'
+  if (!c.routerKey || !c.router) return 'chat'
   try {
     const { answers } = await decide(c, text.slice(0, 1500), criteria, signal)
     const { choice, probabilities } = answers.intent

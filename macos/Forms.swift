@@ -9,7 +9,7 @@ struct SpaceForm: View {
     @FocusState private var focus: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 19) {
-            Field("名字", hint: "例如 海边两日、练琴或实习。微信里发 #名字 就能切换。") {
+            Field("名字", hint: "例如 海边两日、练琴或实习。在微信里说「切到日常」就能切换。") {
                 TextField("工作区名称", text: $name).textFieldStyle(.plain).fieldSurface().focused($focus).onSubmit(
                     save)
             }
@@ -112,9 +112,7 @@ struct SettingsForm: View {
     @EnvironmentObject private var ws: Workspace
     let state: Snapshot
     @State private var name: String
-    @State private var key = ""
     @State private var login = SMAppService.mainApp.status == .enabled
-    @State private var showKey = false
     @State private var showDetails = false
     init(state: Snapshot) {
         self.state = state
@@ -143,36 +141,28 @@ struct SettingsForm: View {
                 Rule()
                 link("externaldrive", "本地数据", info.data) { ws.showFolder(info.data) }
                 Rule()
-                link("sparkles", "对话模型", info.hasKey ? info.model : "设置 API 密钥") { showKey.toggle() }
-                if showKey {
-                    SecureField("输入新密钥，保存后生效", text: $key).textFieldStyle(.plain).fieldSurface().padding(
-                        [.horizontal, .bottom], 12)
+                link("sparkles", "对话模型", info.modelReady ? info.modelLabel : "选择对话方式") {
+                    ws.present(.models(false))
                 }
                 Rule()
-                setting("square.stack.3d.up", "意图判断") {
-                    Text(info.router.isEmpty || !info.hasKey ? "本地规则" : info.router).captioned()
-                }
+                link("desktopcomputer", "桌面任务", "开发与浏览器") { ws.present(.executors) }
                 Rule()
                 setting("globe", "网页读取") { Text(info.chrome ? "检测到 Chrome" : "未检测到 Chrome").captioned() }
             }.surface(.white, radius: 13)
-            DisclosureGroup("Antigravity Desktop · " + (info.agy ? "已连接" : "未连接")) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("在源码目录执行以下命令，将项目 ID 换成 Antigravity 的对应项目。配置后重启桌面应用。连接状态受地区和账号限制。").captioned()
-                    Text("npm run connect:antigravity -- \(state.space.id) 项目ID").font(
-                        .system(size: 12, design: .monospaced)
-                    ).textSelection(.enabled)
-                }.padding(10)
-            }
             DisclosureGroup("本机数据与模型", isExpanded: $showDetails) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("对话文字、近期上下文和相关记忆会发往 \(info.endpoint)。原始照片和音频不发给对话模型。插件按授权访问网络。")
+                    if info.modelReady {
+                        Text("阿序会把当前消息和你选择的上下文发给 \(info.service)。原始照片、音频不会发给对话模型。")
+                    } else {
+                        Text("尚未启用对话模型。你可以在本机记事、查找、转谱、制作回忆册。")
+                    }
+                    if !info.router.isEmpty { Text("已启用 System One，可能向意图服务发送当前消息片段。") }
                     Text("数据保存在当前用户的本地目录，未另外加密。删除记忆不会移除已导出的文件、旧回复和其他应用中的历史。")
                     Text("关闭窗口后阿序继续在菜单栏运行。按 ⌘Q 完全退出。Mac 休眠或退出登录时无法即时处理消息。")
                 }.captioned().padding(10).fixedSize(horizontal: false, vertical: true)
             }
-            FormButtons("保存", disabled: name.utf16.count > 24 || (!key.isEmpty && key.utf16.count < 8)) {
+            FormButtons("保存", disabled: name.utf16.count > 24) {
                 ws.perform {
-                    if !key.isEmpty { try await ws.link.act("key", ["key": key]) }
                     try await ws.link.act("settings", ["name": name.trimmed])
                     try await ws.sync()
                     ws.present(nil)
@@ -301,7 +291,7 @@ struct WeixinForm: View {
                 if wx.pending > 0 { Push("重试 \(wx.pending) 条回执") { act("retry") } }
             }.padding(24).frame(maxWidth: .infinity).background(
                 Color.cardTints[0], in: RoundedRectangle(cornerRadius: 16))
-            Text(wx.connected ? "只接收绑定本人的私聊。提醒依赖微信有效的回复窗口，未送达的回执保留在本机。" : "凭据保存在本机。发 #旅行手记 切换工作区，发 /帮助 查看用法。")
+            Text(wx.connected ? "只接收绑定本人的私聊。提醒依赖微信有效的回复窗口，未送达的回执保留在本机。" : "凭据保存在本机。可以说「切到旅行手记」，或者问「你能做什么？」")
                 .captioned().fixedSize(horizontal: false, vertical: true)
             if wx.connected {
                 HStack {
@@ -328,12 +318,13 @@ struct WeixinForm: View {
 struct HelpForm: View {
     @EnvironmentObject private var ws: Workspace
     let examples = [
-        ("切换工作区", "#旅行手记"), ("在别处问一次", "#日常 记下 今天练琴三十分钟"),
-        ("新建旅行空间", "/新建 海边两日 旅行"), ("亲历", "记下 在候船厅弹了一首夜曲"),
-        ("计划", "计划 明天看日落"), ("共享偏好", "偏好 喜欢安静的小店"),
-        ("整理回忆册", "/回顾"), ("切换对话", "/对话"), ("委托开发", "/codex 给这个项目增加深色模式"),
-        ("加新功能", "帮我加一个功能，记录实习投递进度"), ("插件列表", "/插件"),
-        ("每日统计", "/定时 21:00 /练琴 本周"), ("所有指令", "/帮助"),
+        ("切换工作区", "切到旅行手记"), ("临时记一条", "这条记在日常，今天练琴 35 分钟 夜曲"),
+        ("新建旅行空间", "新建一个旅行工作区，叫海边两日"), ("亲历", "记下，在候船厅弹了一首夜曲"),
+        ("计划", "计划，明天去海边看日出"), ("共享偏好", "记住我喜欢安静的小店"),
+        ("整理回忆册", "把这次旅行整理成一本回忆册"), ("找回话题", "接着聊候船厅"),
+        ("委托开发", "让 Codex 给这个项目增加深色模式"),
+        ("加新功能", "帮我加一个功能，记录实习投递进度"), ("插件列表", "有哪些插件？"),
+        ("每日统计", "每天晚上九点告诉我这周练了多久"), ("查看更多", "你能做什么？"),
     ]
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {

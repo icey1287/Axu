@@ -45,8 +45,36 @@
         }
         do {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try fm.createDirectory(at: pid, withIntermediateDirectories: true)
+            let peer = try String(contentsOfFile: "test/fixtures/chat-peer.mjs", encoding: .utf8)
+            let preamble =
+                "#!" + (try LocalRuntime.node("main")).executableURL!.path + "\nconst behavior = 'normal'\n"
+            let fixture = pid.appendingPathComponent("fixture-CODEX.mjs")
+            try check(
+                fm.createFile(
+                    atPath: fixture.path, contents: Data((preamble + peer).utf8),
+                    attributes: [.posixPermissions: 0o700]), "未能设置后台测试工具")
             try await settled()
             try check(ws.snapshot?.system.hasKey == false, "测试不应读取真实密钥")
+            guard case .models(true) = ws.panel else { throw AxuError("首次运行没有引导") }
+            try await pause(520)
+            try await capture("welcome")
+            ws.present(nil)
+            try await pause()
+            try await ws.sync()
+            try check(ws.snapshot?.system.needsSetup == false, "跳过设置没有保存")
+            let existing = try await ws.link.call("inspectAgent", ["agent": "codex"], as: AgentInfo.self)
+            try check(existing.status == "available" && !existing.models.isEmpty, "后台工具检测未通过")
+            try await ws.link.act("saveModels", ["backend": "codex", "intent": NSNull()])
+            try await ws.sync()
+            try check(
+                ws.snapshot?.system.modelReady == true && ws.snapshot?.system.hasKey == false, "仅配置 Agent 未就绪")
+            let msg = try await ws.link.call("chat", ["space": 3, "text": "来弹一首曲子"], as: Reply.self)
+            try check(msg.body == "收到，来弹一首曲子", "无密钥后台聊天失败")
+            try await ws.sync()
+            try check(ws.snapshot?.jobs.isEmpty == true, "主对话触发了桌面任务")
+            try await ws.link.act("clearModels")
+            try await ws.sync()
             try await capture("home")
             ws.present(.level)
             try await capture("level")
@@ -98,7 +126,7 @@
             try await ws.navigate(space)
             try await pause(200)
             guard let box = app.window.firstResponder as? NSTextView else { throw AxuError("未聚焦") }
-            box.insertText("/旅费 28.50 船票", replacementRange: NSRange(location: NSNotFound, length: 0))
+            box.insertText("记一笔，船票 28.5 元", replacementRange: NSRange(location: NSNotFound, length: 0))
             guard
                 let key = NSEvent.keyEvent(
                     with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
@@ -109,7 +137,7 @@
             try await pause(200)
             try await settled()
             try check(ws.snapshot?.history.last?.body.contains("28.50") == true, "原生键盘回车未执行插件")
-            try await say("/旅费 8.35 咖啡")
+            try await say("再记一笔，咖啡 8.35 元")
             try check(ws.snapshot?.history.last?.body.contains("36.85 元") == true, "插件合计异常")
             try await capture("chat")
             guard let field = (app.window.firstResponder as? NSTextView)?.enclosingScrollView,
@@ -128,7 +156,7 @@
             try await ws.sync()
             ws.go(.memory)
             try await capture("memory")
-            try await say("/回顾")
+            try await say("把这次旅行整理成一本回忆册")
             let doc = try await ws.link.call("readDoc", ["id": ws.snapshot!.docs.first!.id], as: Document.self)
             try check(doc.sources?.count == 2 && doc.body?.contains("明天") == false, "回忆册的已发生事件不准确")
             let small = folder.appendingPathComponent("journal.pdf")
@@ -167,8 +195,47 @@
                 try await capture("jobs")
                 try await ws.link.act("job", ["id": ws.snapshot!.jobs.last!.id, "action": "cancel"])
             }
+            ws.go(.chat)
             ws.present(.settings)
             try await capture("settings")
+            ws.present(.executors)
+            try await capture("executors")
+            ws.present(nil)
+            var service = ServiceDraft(
+                base: "https://chat.example/v1", model: "test-model", savedAt: nil, key: "test-only")
+            try await ws.link.act("saveModels", ["backend": "api", "chat": service.params, "intent": NSNull()])
+            try await ws.sync()
+            try check(ws.snapshot?.system.hasKey == true && ws.snapshot?.system.router == "", "独立意图判断应默认关闭")
+            service.changeAddress("https://new.example/v1")
+            try check(service.key.isEmpty, "更换地址时保留了输入的密钥")
+            ws.present(.models(false))
+            try await capture("models")
+            ws.present(nil)
+            let intent: Params = [
+                "base": "https://intent.example", "model": "intern-decision-4b", "key": "mock-secret",
+            ]
+            try await ws.link.act(
+                "saveModels",
+                [
+                    "backend": "api", "chat": ["base": "https://chat.example/v1", "model": "test-model"],
+                    "intent": intent,
+                ])
+            try await ws.sync()
+            try check(
+                ws.snapshot?.system.hasRouterKey == true && ws.snapshot?.system.router == "intern-decision-4b",
+                "独立意图判断没有保存")
+            ws.present(.models(false))
+            try await capture("advanced")
+            ws.present(nil)
+            let local: Params = ["base": "http://localhost:11434/v1", "model": "local-model", "key": ""]
+            try await ws.link.act("saveModels", ["backend": "local", "chat": local, "intent": NSNull()])
+            try await ws.sync()
+            try check(ws.snapshot?.system.backend == "local" && ws.snapshot?.system.hasKey == false, "本地服务错误保留密钥")
+            ws.present(.models(false))
+            try await capture("local-models")
+            ws.present(nil)
+            try await ws.link.act("clearModels")
+            try await ws.sync()
             ws.present(.wechat)
             try await capture("wechat")
             ws.present(nil)

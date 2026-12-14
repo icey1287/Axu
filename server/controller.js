@@ -1,15 +1,25 @@
 // IPC surface. Only the native parent can write to this child's stdin.
 // Model responses, plugins, and Weixin messages never enter this dispatcher.
 import { z } from 'zod'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
-import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync } from 'node:fs'
+import { agentIDs, agentList, inspectAgent, agentChat } from './chat-agents.js'
+import { listModels, testModel } from './model.js'
+import { clearModels, publicModels, saveModels } from './model-settings.js'
 import { need, UserError } from './errors.js'
 import { executable, openThread, sidecarReady } from './desktop.js'
+import { sidecarProjects, configureSidecar } from './desktop-settings.js'
 import { jobQuery } from './jobs.js'
 import { exportDoc, documentMarkdown } from './export.js'
 import { permissionNames } from './plugins.js'
 import { contextLevel } from './context.js'
 
+const executor = z.enum(['codex', 'agy'])
+const connection = z.object({
+  localOnly: z.boolean().optional(),
+  base: z.string().max(2048),
+  model: z.string().max(256),
+  key: z.string().max(4096).optional(),
+})
 const pos = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 const text = z.string().trim().min(1).max(12000)
 const scope = { space: pos, thread: pos.optional() }
@@ -37,10 +47,8 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
     name: db.pref('displayName') || '',
     web: db.pref('tool.web') !== false,
     music: db.pref('tool.music') !== false,
-    hasKey: !!config.key,
-    model: config.model,
-    router: config.router,
-    endpoint: new URL(config.base).hostname,
+    ...publicModels(config),
+    needsSetup: config.backend === 'offline' && !db.pref('setupSeen'),
     data: config.home,
     pluginPath: config.plugins,
     chrome: !!executable(config.chrome),
@@ -89,7 +97,9 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
       routines: db.all('SELECT ' + clockFields + ',slug,input FROM routines ORDER BY id DESC').map(clean),
       system: {
         ...preferences(),
-        agy: sidecarReady(config, s.id),
+        codeAgent: db.pref('codeAgent.' + s.id) || 'codex',
+        browserAgent: db.pref('browserAgent.' + s.id) || 'codex',
+        agy: !db.pref('sidecarDisconnected.' + s.id) && sidecarReady(config, s.id),
         cwd: project(s),
         custom: !!db.pref('project.' + s.id),
       },
@@ -150,7 +160,12 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
         text: z.string().max(12000).default(''),
         image,
         at: at.optional(),
-        mode: z.enum(['auto', 'moment', 'document', 'codex', 'agy', 'plugin']).default('auto'),
+        mode: z
+          .enum(['auto', 'moment', 'document', 'codex', 'agy', 'plugin', 'browser', 'recap'])
+          .default('auto'),
+        recordKind: kind.optional(),
+        updatePlugin: z.string().max(48).optional(),
+        polish: bool.optional(),
         range: z.object({ from: at, to: at }).optional(),
       }),
       (p) => harness.submit({ ...p, image: p.image ? Buffer.from(p.image, 'base64') : undefined }),
@@ -169,26 +184,72 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
         return yes
       },
     ],
-    key: [
+    sidecarProjects: [z.object({ space: pos }), ({ space }) => sidecarProjects(config, db.space(space))],
+    configureSidecar: [
       z.object({
-        key: z
-          .string()
-          .trim()
-          .min(8)
-          .max(600)
-          .regex(/^[\w.-]+$/),
+        space: pos,
+        projectId: z.string().trim().max(200).optional(),
+        source: z.string().max(255).optional(),
+        disconnect: z.boolean().optional(),
       }),
-      ({ key }) => {
-        const path = need(config.settingsFile, '未设置配置文件')
-        const old = existsSync(path) ? readFileSync(path, 'utf8') : ''
-        const next = old.replace(/^(?:export\s+)?AXU_API_KEY\s*=.*$/gm, '').trim()
-        const tmp = path + '.' + randomUUID()
-        writeFileSync(tmp, next + (next ? '\n' : '') + 'AXU_API_KEY=' + key + '\n', {
-          mode: 0o600,
-          flag: 'wx',
+      ({ space, ...draft }) => {
+        const reply = configureSidecar(config, db.space(space), draft)
+        db.pref('sidecarDisconnected.' + space, draft.disconnect || null)
+        return reply
+      },
+    ],
+    executors: [
+      z.object({ space: pos, development: executor, browser: executor }),
+      ({ space, development, browser }) => {
+        db.space(space)
+        db.atomic(() => {
+          db.pref('codeAgent.' + space, development)
+          db.pref('browserAgent.' + space, browser)
         })
-        renameSync(tmp, path)
-        config.key = key
+        return yes
+      },
+    ],
+    agentList: [z.object({}), () => ({ agents: agentList(config) })],
+    testAgent: [
+      z.object({ agent: z.enum(agentIDs), model: z.string().max(256).default('') }),
+      async ({ agent, model }) => {
+        await agentChat({ ...config, backend: agent, agentModel: model }, '仅作连接测试。', '请只回复 OK', {
+          signal: AbortSignal.timeout(45000),
+        })
+        return yes
+      },
+    ],
+    inspectAgent: [z.object({ agent: z.enum(agentIDs) }), ({ agent }) => inspectAgent(config, agent)],
+    skipSetup: [
+      z.object({}),
+      () => {
+        db.pref('setupSeen', true)
+        return yes
+      },
+    ],
+    listModels: [connection, (draft) => listModels(config, draft)],
+    testModel: [
+      z.object({ target: z.enum(['chat', 'intent']), connection }),
+      (draft) => testModel(config, draft),
+    ],
+    clearModels: [
+      z.object({}),
+      () => {
+        clearModels(config)
+        db.pref('setupSeen', true)
+        return yes
+      },
+    ],
+    saveModels: [
+      z.object({
+        backend: z.enum([...agentIDs, 'api', 'local', 'offline']).default('api'),
+        agentModel: z.string().max(256).optional(),
+        chat: connection.optional(),
+        intent: connection.nullable(),
+      }),
+      (draft) => {
+        saveModels(config, draft)
+        db.pref('setupSeen', true)
         return yes
       },
     ],

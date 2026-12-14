@@ -1,6 +1,10 @@
 function run({ text, now }, axu) {
   const log = axu.get('sessions') || []
-  const found = text.trim().match(/^(\d{1,3})\s*(?:分钟|分|min)?\s*(.{0,90})$/i)
+  const input = text
+    .trim()
+    .replace(/^(?:半个?小时|半钟头)/, '30 分钟')
+    .replace(/^(?:一|1)个?小时/, '60 分钟')
+  const found = input.match(/^(\d{1,3})(?!\d|[.．]\d)\s*(?:分钟|分|min)?[，,：:\s]*(.{0,90})$/i)
   let receipt = ''
   if (found) {
     const minutes = Number(found[1])
@@ -10,7 +14,7 @@ function run({ text, now }, axu) {
     axu.put('sessions', log.slice(-180))
     receipt = '已记录「' + piece + '」' + minutes + ' 分钟。\n\n'
   } else if (text && !/^(本周|统计|查看)$/.test(text)) {
-    return '发「/练琴 30 分钟 月光」记录练习，发「/练琴 本周」查看统计。'
+    return '可以说「今天练琴 30 分钟 月光」，也可以问「这周练了多久？」'
   }
   const today = new Date(now.slice(0, 10) + 'T00:00:00Z')
   today.setUTCDate(today.getUTCDate() - ((today.getUTCDay() + 6) % 7))

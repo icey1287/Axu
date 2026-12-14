@@ -105,17 +105,9 @@ struct Composer: View {
     private var empty: Bool {
         ws.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && ws.draft.picture == nil
     }
-    var commands: [(String, String)] {
-        let text = ws.draft.text
-        guard ws.draft.mode == .auto, text.hasPrefix("/"), !text.contains(where: { $0.isWhitespace }) else {
-            return []
-        }
-        let all =
-            state.enabled.compactMap { $0.installed }.map { ("/" + $0.command, $0.name) } + [
-                ("/开发插件", "委托 Codex"), ("/记下", "保存亲历"), ("/找", "检索记忆"), ("/回顾", "回忆册"), ("/计划", "留下打算"),
-                ("/偏好", "跨区共享"), ("/文档", "创作作品"), ("/插件", "列出已安装"), ("/帮助", "使用指南"),
-            ]
-        return Array(all.filter { $0.0.hasPrefix(text) }.prefix(4))
+    var suggestions: [(String, String)] {
+        guard ws.draft.mode == .auto, ws.draft.text == "/" else { return [] }
+        return [("记下，", "记一件事"), ("帮我做个插件，", "做个插件"), ("写一份", "写文档"), ("你能做什么？", "更多用法")]
     }
     private func attach(_ data: Data) {
         guard data.count <= 8 * 1024 * 1024 else {
@@ -153,15 +145,14 @@ struct Composer: View {
                 )
                 .frame(height: max(large ? 52 : 28, height))
             }.padding(.horizontal, 4)
-            if !commands.isEmpty {
+            if !suggestions.isEmpty {
                 HStack(spacing: 5) {
-                    ForEach(commands, id: \.0) { cmd in
+                    ForEach(suggestions, id: \.0) { cmd in
                         Button {
-                            ws.insert(cmd.0 + " ")
+                            ws.insert(cmd.0)
                         } label: {
                             HStack(spacing: 5) {
-                                Text(cmd.0).foregroundStyle(Color.burnt)
-                                Text(cmd.1).foregroundStyle(Color.hint).lineLimit(1)
+                                Text(cmd.1).foregroundStyle(Color.burnt).lineLimit(1)
                             }.font(.system(size: 12)).padding(6).background(
                                 Color.soft, in: RoundedRectangle(cornerRadius: 7))
                         }.buttonStyle(.plain)
@@ -173,7 +164,7 @@ struct Composer: View {
                 Menu {
                     ForEach(state.enabled) { p in
                         if let m = p.installed {
-                            Button("\(m.name)    /\(m.command)") { ws.insert("/" + m.command + " ") }
+                            Button(m.name) { ws.insert(m.starter) }
                         }
                     }
                     Divider()
@@ -306,7 +297,13 @@ struct Conversation: View {
                 VStack(spacing: 9) {
                     Composer(state: state)
                     HStack {
-                        Text("当前工作区 · " + state.space.name)
+                        Button {
+                            ws.present(.models(false))
+                        } label: {
+                            Label(state.system.modelLabel, systemImage: "sparkles").lineLimit(1)
+                                .foregroundStyle(state.system.modelReady ? Color.hint : Color.burnt)
+                        }.buttonStyle(.plain).help("选择对话模型")
+                        Text("· " + state.space.name).lineLimit(1)
                         Spacer()
                         Text("⇧ Return 换行")
                     }.font(.system(size: 11.5)).foregroundStyle(Color.faint).padding(.horizontal, 9)
@@ -420,7 +417,7 @@ private struct Bubble: View {
                         }
                         if let refs = meta.refs, !refs.isEmpty {
                             ForEach(state.memories.filter { refs.contains($0.id) }.prefix(4)) { m in
-                                Quiet("记忆 \(m.id) · " + String(m.body.prefix(38)), "link") {
+                                Quiet(m.category.label + " · " + String(m.body.prefix(38)), "link") {
                                     ws.present(.memory(m, m.category, false))
                                 }
                             }
@@ -466,7 +463,7 @@ struct JobActions: View {
     let job: Job
     var body: some View {
         HStack(spacing: 8) {
-            if job.status == "pending" { Push("确认派发", primary: true, small: true) { ws.job(job, "approve") } }
+            if job.status == "pending" { Push("开始", primary: true, small: true) { ws.job(job, "approve") } }
             if ["pending", "queued"].contains(job.status) { Push("取消", small: true) { ws.job(job, "cancel") } }
             if job.external != nil || (job.agent == "agy" && job.status == "handed") {
                 Push("打开桌面对话", icon: "arrow.up.forward", small: true) { ws.job(job, "open") }

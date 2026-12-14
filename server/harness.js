@@ -1,24 +1,25 @@
 import { classify } from './decision.js'
+import { contextWords, developmentRequest, naturalAction, schedules, workspaceWords } from './language.js'
 import { pluginAction } from './plugin-actions.js'
+import { local, offerJob, taskReply, rememberQuestion, takeQuestion, taskTitle } from './followups.js'
 import { converse, recap, kindName, stamp, contextLevel, levels } from './context.js'
 import { need, safeError, UserError } from './errors.js'
 
 const guide = [
-  '「/插件」看已有功能，或直接说「帮我加一个功能，每天整理…」。',
-  '「#旅行手记」切换工作区，或「#代码工坊 请求」只借用一次。',
-  '「/新建 海边两日 旅行」创建空间，「/空间」查看全部。',
-  '「/上下文 工作区记忆」「/上下文 仅本对话」「/上下文 仅本条」切换。临时独立提问用「/单问 问题」。',
-  '「/新对话」「/对话」「/继续 2」管理当前空间的对话。',
-  '「记下 在候船厅弹了夜曲」「计划 明天看海」「笔记 展馆周一休息」。',
-  '「偏好 常喝手冲」跨空间共享。「/找 夜曲」查记忆，「/回顾」只串联亲历。',
-  '「/文档 海边两日散步路线」「/搜索 杭州周末市集」「/读取 https://…」。',
-  '「/定时 21:00 /练琴 本周」运行插件，「/暂停 P1」「/恢复 P1」管理定时插件。',
-  '「/关注 09:00 https://… 仅看实习岗位」「/订阅」「/暂停 1」「/恢复 1」。',
-  '「/codex 写一个节拍器」或「/agy …」，再发「/确认 1」「/取消 1」「/任务」。',
+  '直接告诉我想做什么。比如——',
+  '「新建一个旅行工作区，叫海边两日」「切到旅行手记」',
+  '「记下，候船厅有架钢琴」「记住我喜欢巴赫」「帮我找找候船厅的记录」',
+  '「这条记在日常，今天练琴 35 分钟 夜曲」「这周练了多久？」',
+  '「另开一个话题」「接着聊海边」「单独问一下，……」「恢复工作区记忆」',
+  '「写一份海边两日攻略」「把这次旅行整理成一本回忆册」',
+  '「有哪些插件？」「帮我做一个旅行记账插件」',
+  '「每天晚上九点告诉我这周练了多久」「看看我的订阅」「暂停练琴提醒」',
+  '「让 Codex 写一个节拍器」「打开浏览器查一下实习岗位」「看看任务进度」',
+  '等我问要不要开始时，说「好」或「算了」就行。微信里说「停止生成」可以打断回复。',
 ].join('\n')
-const local = (body, meta = {}) => ({ body, meta: { local: true, ...meta } })
 const aliases = { 记下: 'moment', 记录: 'moment', 记住: 'note', 笔记: 'note', 偏好: 'profile', 计划: 'plan' }
 export function parseInput(text) {
+  text = text.replace(/^(?:阿序|axu)[，,：:\s]+/i, '')
   const mapped = text.match(/^\/?(记下|记录|笔记|记住|偏好|计划)(?:\s+|[：:，,])([\s\S]+)$/)
   if (mapped) return { kind: aliases[mapped[1]], body: mapped[2].trim() }
   if (/^(?:帮我|请)?记(?:下|录一下|一下|住)[：:\s]*/.test(text) && !/[?？]$/.test(text)) {
@@ -33,8 +34,11 @@ export function parseInput(text) {
     )
   )
     return { op: 'recap' }
-  const code = text.match(/^(?:\/|@|让|交给|请|用)?(codex|agy|antigravity)(?:\s+|[：:,，])([\s\S]+)$/i)
-  if (code) return { op: code[1].toLowerCase() === 'codex' ? 'codex' : 'agy', body: code[2].trim() }
+  const code = text.match(
+    /^(?:\/|@|(?:请(?:你)?|麻烦你|帮我)?(?:让|叫|找|交给|请|用)?)\s*(codex|agy|antigravity)(?:\s+desktop)?(?:[\s：:,，]+|(?=帮|写|改|开发|做|把|打开|查))([\s\S]+)$/i,
+  )
+  if (code && !/^(?:的|是什么|为什么|如何|怎么|支持|能否|会不会|好不好)/.test(code[2]))
+    return { op: code[1].toLowerCase() === 'codex' ? 'codex' : 'agy', body: code[2].trim() }
   const doc = text.match(
     /^(?:请)?(?:帮我)?(?:写|做|创建|生成|整理)(?:一篇|一个|一份)?(.{0,100}?(?:攻略|文档|文章|报告|策划书|简历|提纲|提案))([，。！\s\S]*)$/,
   )
@@ -62,15 +66,20 @@ function route(db, id, thread, text, via, allowCommands) {
   let s = channel(db.space(id || db.pref(focus) || 1))
   if (thread) s = db.thread(s, thread)
   if (!allowCommands) return { s, text }
-  const tagged = text.match(/^#([^\s#]+)(?:\s+([\s\S]+))?$/)
-  const change = text.match(/^(?:\/切换\s+|切换到|切到)\s*#?(\S+)$/)
-  const create = text.match(/^(?:\/新建\s+|新建工作区\s*)#?(\S+)(?:\s+(旅行|开发|日常))?$/)
+  const words = workspaceWords(text)
+  const tagged = words.destination
+    ? [text, words.destination, words.text]
+    : text.match(/^#([^\s#]+)(?:\s+([\s\S]+))?$/)
+  const change = words.change ? [text, words.change] : text.match(/^(?:\/切换\s+|切换到|切到)\s*#?(\S+)$/)
+  const create = words.create
+    ? [text, words.create, words.kind]
+    : text.match(/^(?:\/新建\s+|新建工作区\s*)#?(\S+)(?:\s+(旅行|开发|日常))?$/)
   if (tagged || change || create) {
     if (create) s = db.create(create[1], { 旅行: 'travel', 开发: 'code' }[create[2]] || 'general')
     else
       s = need(
         db.spaces().find((item) => item.name === (tagged || change)[1]),
-        '没找到这个工作区。用 /空间 查看或 /新建 名字 创建。',
+        '没找到这个工作区。可以说「看看我的工作区」，也可以告诉我想新建一个什么工作区。',
       )
     s = channel(s)
     if (tagged?.[2]) return { s, text: tagged[2].trim(), once: true }
@@ -80,16 +89,30 @@ function route(db, id, thread, text, via, allowCommands) {
       answer: '已' + (create ? '新建并切到' : '切到') + '「' + s.name + '」，接下来的消息会留在这里。',
     }
   }
-  if (text === '/新对话') {
+  if (text === '/新对话' || words.fresh) {
     s = db.newThread(s, { focus: !wx })
     if (wx) db.pref(channelKey(s), s.thread)
-    return { s, answer: '已开启对话 ' + s.thread + '。保留工作区记忆，旧对话可用 /对话 找回。' }
+    return { s, answer: '好，我们另起一个话题。之前的对话还在，想接着聊时告诉我关键词。' }
   }
-  if (/^\/继续\s+\d+$/.test(text)) {
-    const number = Number(text.split(/\s+/)[1])
-    s = wx ? db.thread(s, number) : db.activate(s, number)
+  if (words.resume) {
+    const candidates = db.all(
+      "SELECT DISTINCT t.id,t.title,t.at FROM threads t LEFT JOIN messages m ON m.space=t.space AND m.thread=t.id WHERE t.space=? AND (instr(t.title,?)>0 OR (m.role='user' AND instr(m.body,?)>0)) ORDER BY t.at DESC LIMIT 5",
+      s.id,
+      words.resume,
+      words.resume,
+    )
+    if (!candidates.length) return { s, answer: '没找到这段话题。可以说「看看我的对话」，再选一个关键词。' }
+    if (candidates.length > 1)
+      return {
+        s,
+        answer:
+          '有几段对话都提到了它。想接着聊哪一段？\n' +
+          candidates.map((t) => '「' + t.title + '」').join('\n'),
+      }
+    const target = candidates[0]
+    s = wx ? db.thread(s, target.id) : db.activate(s, target.id)
     if (wx) db.pref(channelKey(s), s.thread)
-    return { s, answer: '已回到「' + s.name + '」的对话 ' + s.thread + '。' }
+    return { s, answer: '已回到「' + (target.title || s.name) + '」。' }
   }
   return { s, text }
 }
@@ -108,24 +131,62 @@ export function createHarness({
   // Serialize only within a thread. Other spaces and long jobs remain responsive.
   const lanes = new Map()
   const running = new Map()
-  async function submit({ space, thread, text = '', image, via = 'mac', mode = 'auto', at, range }) {
+  async function submit({
+    space,
+    thread,
+    text = '',
+    image,
+    via = 'mac',
+    mode = 'auto',
+    at,
+    range,
+    recordKind,
+    updatePlugin,
+    polish,
+    signal: parent,
+  }) {
     text = text.trim()
     need(text || image, '请先输入内容')
     need(text.length <= 12000, '消息太长，请分段发送')
     const target = route(db, space, thread, text, via, mode === 'auto')
     const { s } = target
-    if (target.answer && !image)
+    if (target.answer && !image) {
+      takeQuestion(db, s, via)
       return { space: s.id, thread: s.thread, ...local(target.answer), control: true }
+    }
     const key = s.id + '.' + s.thread
     const input = target.text || (image ? '一张照片' : '')
+    // A settings change during classification must never redirect a pending prompt.
+    const snapshot = { ...config }
     const previous = lanes.get(key) || Promise.resolve()
     const request = previous
       .catch(() => {})
       .then(async () => {
+        if (parent?.aborted)
+          return {
+            space: s.id,
+            thread: s.thread,
+            once: target.once,
+            ...local('已停止生成。', { error: true }),
+          }
         const ctrl = new AbortController()
+        const signal = parent ? AbortSignal.any([ctrl.signal, parent]) : ctrl.signal
         running.set(key, ctrl)
         try {
-          const answer = await turn({ s, text: input, image, at, range, via, mode, signal: ctrl.signal })
+          const answer = await turn({
+            config: snapshot,
+            s,
+            text: input,
+            image,
+            at,
+            range,
+            via,
+            mode,
+            recordKind,
+            updatePlugin,
+            polish,
+            signal,
+          })
           return { space: s.id, thread: s.thread, once: target.once, ...answer }
         } finally {
           running.delete(key)
@@ -138,11 +199,29 @@ export function createHarness({
       if (lanes.get(key) === request) lanes.delete(key)
     }
   }
-  async function turn({ s, text, image, via, mode, at, range, signal }) {
+  async function turn({
+    config,
+    s,
+    text,
+    image,
+    via,
+    mode,
+    at,
+    range,
+    recordKind,
+    updatePlugin,
+    polish,
+    signal,
+  }) {
+    const question = takeQuestion(db, s, via)
     let photo, source
-    const level = mode === 'auto' && /^\/单问(?:\s|$)/.test(text) ? 'single' : contextLevel(db, s)
+    const control = mode === 'auto' ? contextWords(text) : null
+    const level =
+      mode === 'auto' && (control?.op === '单问' || /^\/单问(?:\s|$)/.test(text))
+        ? 'single'
+        : contextLevel(db, s)
     const literal = mode === 'auto' && level === 'single' && !text.startsWith('/')
-    const parsed = mode === 'auto' && !literal ? parseInput(text) : {}
+    const parsed = control || (mode === 'auto' && !literal ? naturalAction(text) || parseInput(text) : {})
     const save = (kind, body) => {
       const memory = db.remember(s, body, kind, photo, { at, source })
       return local(
@@ -161,7 +240,10 @@ export function createHarness({
         local: !!(parsed.kind || parsed.op || image || mode !== 'auto'),
       })
       if (image || parsed.kind || mode === 'moment')
-        result = save(parsed.kind || 'moment', parsed.kind ? parsed.body : text)
+        result = save(
+          parsed.kind || (mode === 'moment' ? recordKind : undefined) || 'moment',
+          parsed.kind ? parsed.body : text,
+        )
     })
     if (!result)
       try {
@@ -176,11 +258,28 @@ export function createHarness({
                 preview(s.id + '.' + s.thread, partial)
               }
         const args = { db, s, text, before: source, config, signal, model, range, level, onText }
-        if (!literal) result = await pluginAction({ text, plugins, jobs, s, via, signal, mode })
+        if (!control && !literal && mode === 'auto') result = taskReply({ db, s, via, jobs, text, question })
+        if (!control && !literal && !result)
+          result = await pluginAction({
+            db,
+            text,
+            plugins,
+            jobs,
+            s,
+            via,
+            signal,
+            mode,
+            question,
+            updatePlugin,
+          })
         let { op, body } = parsed
-        if (['codex', 'agy', 'document'].includes(mode)) {
+        if (['codex', 'agy', 'document', 'browser'].includes(mode)) {
           op = mode
           body = text
+        }
+        if (mode === 'recap') {
+          op = 'recap'
+          body = polish ? '润色' : ''
         }
         // A plain independent question does not pass through classification,
         // automatic travel capture or model-selected tools.
@@ -196,10 +295,7 @@ export function createHarness({
               text,
             )
           if (level === 'space' && s.type === 'travel' && lived) result = save('moment', text)
-          else if (
-            /^(?:帮我|请|可以帮我|麻烦你)(?:开发|实现|编写代码|写个程序|搭建|修复|修改代码|重构)/.test(text)
-          )
-            op = 'coding'
+          else if (developmentRequest(text)) op = 'coding'
           else if (/^(?:帮我|请)?(?:搜一下|搜索|查一下|帮我搜|上网查)/.test(text)) {
             op = '搜索'
             body = text.replace(/^(?:帮我|请)?(?:搜一下|搜索|查一下|帮我搜|上网查)\s*/, '')
@@ -210,7 +306,7 @@ export function createHarness({
           signal.throwIfAborted()
           if (op === 'plugin' && (!plugins || !/(?:插件|功能|阿序)/.test(text))) op = 'chat'
           if (op === 'plugin') {
-            result = await pluginAction({ text, plugins, jobs, s, via, signal, mode: 'plugin' })
+            result = await pluginAction({ db, text, plugins, jobs, s, via, signal, mode: 'plugin' })
           }
           if (op === 'moment' && level === 'space' && s.type === 'travel' && noQuestion)
             result = save('moment', text)
@@ -220,7 +316,7 @@ export function createHarness({
         if (!result)
           switch (op) {
             case '单问':
-              need(body, '请在 /单问 后写下问题。这条不读取历史或记忆。')
+              need(body, '可以说「单独问一下，……」，这条不读取历史或记忆。')
               result = await converse({ ...args, text: body })
               break
             case '上下文': {
@@ -229,7 +325,7 @@ export function createHarness({
               result = local(
                 '当前对话使用「' +
                   levels[contextLevel(db, s, target)] +
-                  '」。\n/上下文 工作区记忆、/上下文 仅本对话、/上下文 仅本条。\n仅影响对话和文档起草。明确指令和插件仍按各自权限运行。对话保存在 Mac 上。',
+                  '」。想改回去，说「恢复工作区记忆」就好。对话仍保存在 Mac 上。',
               )
               break
             }
@@ -244,7 +340,7 @@ export function createHarness({
               result = local(
                 db
                   .spaces()
-                  .map((item) => (item.id === s.id ? '当前 → ' : '') + '#' + item.name)
+                  .map((item) => '「' + item.name + '」' + (item.id === s.id ? ' · 当前' : ''))
                   .join('\n'),
               )
               break
@@ -252,8 +348,8 @@ export function createHarness({
               result = local(
                 db
                   .all('SELECT id,title FROM threads WHERE space=? ORDER BY at DESC LIMIT 15', s.id)
-                  .map((t) => (t.id === s.thread ? '当前 → ' : '') + t.id + ' · ' + (t.title || '新对话'))
-                  .join('\n') + '\n/继续 编号',
+                  .map((t) => '「' + (t.title || '新话题') + '」' + (t.id === s.thread ? ' · 当前' : ''))
+                  .join('\n') + '\n可以说「接着聊……」，带上话题中的关键词。',
               )
               break
             case '找':
@@ -262,17 +358,7 @@ export function createHarness({
               result = local(
                 matches.length
                   ? matches
-                      .map(
-                        (m) =>
-                          '[' +
-                          m.id +
-                          ' · ' +
-                          kindName[m.kind] +
-                          ' · ' +
-                          stamp(m.at) +
-                          '] ' +
-                          m.body.slice(0, 200),
-                      )
+                      .map((m) => '[' + kindName[m.kind] + ' · ' + stamp(m.at) + '] ' + m.body.slice(0, 200))
                       .join('\n')
                   : '没有匹配的记忆。',
                 { refs: matches.map((m) => m.id) },
@@ -285,55 +371,63 @@ export function createHarness({
               break
             case '文档':
             case 'document':
-              need(body, '请说明要写的主题，例如 /文档 周末看海的行李清单')
+              need(body, '请告诉我主题，比如「写一份周末看海的行李清单」。')
               result = await converse({ ...args, text: body, document: true })
               break
             case 'codex':
             case 'coding':
+            case '浏览器':
+            case 'browser':
             case 'agy': {
-              const agent = op === 'agy' ? 'agy' : 'codex'
-              const id = jobs.create(s, agent, body, via)
-              const dir = jobs.get(id).cwd
-              result = local(
-                (agent === 'agy' ? 'Antigravity' : 'Codex') +
-                  ' · 任务 ' +
-                  id +
-                  ' 等待确认\n' +
-                  body.slice(0, 240) +
-                  '\n目录 ' +
-                  dir +
-                  '\n' +
-                  (via !== 'mac' && db.pref('project.' + s.id)
-                    ? '已有项目需要在 Mac 确认。'
-                    : '发 /确认 ' + id + ' 开始，或 /取消 ' + id + '。'),
-                { job: id },
-              )
-              break
-            }
-            case '确认':
-            case '取消': {
-              need(/^\d+$/.test(body), '请输入任务编号')
-              jobs.action(Number(body), op === '确认' ? 'approve' : 'cancel', via)
-              result = local('任务 ' + body + (op === '确认' ? ' 已送入队列。' : ' 已请求取消。'), {
-                job: Number(body),
-              })
+              const browser = op === '浏览器' || op === 'browser'
+              const agent = browser
+                ? db.pref('browserAgent.' + s.id) || 'codex'
+                : op === 'coding'
+                  ? db.pref('codeAgent.' + s.id) || 'codex'
+                  : op
+              const id = jobs.create(s, agent, body, via, null, browser ? 'browser' : 'development')
+              result = offerJob({ db, s, via, jobs, id })
               break
             }
             case '任务': {
-              const items = db.all('SELECT * FROM jobs WHERE space=? ORDER BY id DESC LIMIT 10', s.id)
-              result = local(
+              const items = db.all(
+                'SELECT * FROM jobs WHERE space=? AND thread=? ORDER BY id DESC LIMIT 6',
+                s.id,
+                s.thread,
+              )
+              const names = {
+                pending: '等你确认',
+                queued: '排队中',
+                running: '桌面处理中',
+                done: '已完成',
+                handed: '已交给桌面',
+                failed: '未完成',
+                cancelled: '已取消',
+                interrupted: '已中断',
+              }
+              const list =
                 items
                   .map(
                     (j) =>
-                      j.id +
-                      ' · ' +
-                      j.status +
-                      ' · ' +
-                      j.prompt.slice(0, 70) +
-                      (String(j.id) === body && j.result ? '\n' + j.result.slice(0, 1200) : ''),
+                      '「' +
+                      taskTitle(j) +
+                      '」' +
+                      (names[j.status] || '待查看') +
+                      (j.result ? '\n' + j.result.slice(0, 300) : ''),
                   )
-                  .join('\n') || '这个工作区还没有任务。',
-              )
+                  .join('\n\n') || '这段对话还没有桌面任务。'
+              const next = taskReply({ db, s, via, jobs, text: '待确认的任务' })
+              if (next?.question)
+                result = local(
+                  list +
+                    '\n\n' +
+                    (next.question.ids.length === 1
+                      ? '现在开始吗？'
+                      : '想先做哪件？说「先做」加上关键词就行。'),
+                  {},
+                  next.question,
+                )
+              else result = local(list)
               break
             }
             case '读取':
@@ -344,21 +438,28 @@ export function createHarness({
               break
             }
             case '定时': {
-              const task = body.match(/^(\d\d:\d\d)\s+(\/[\s\S]+)$/)
-              const match = task && plugins.match(task[2])
-              need(match, '请使用 /定时 09:00 /插件命令 参数')
-              const id = routines.add(s, { ...match, clock: task[1], via })
-              result = local('已设为每天 ' + task[1] + ' 执行，编号 P' + id)
+              const task = parsed.clock ? [null, parsed.clock, body] : body.match(/^(\d\d:\d\d)\s+([\s\S]+)$/)
+              const match = task && plugins?.match(task[2])
+              need(match, '请告诉我每天几点、用哪个插件。比如「每天晚上九点告诉我这周练了多久」。')
+              routines.add(s, { ...match, clock: task[1], via })
+              result = local(
+                '好，每天 ' +
+                  task[1] +
+                  ' 我会用「' +
+                  plugins.active(match.slug).manifest.name +
+                  '」把结果发到这里。',
+              )
               break
             }
             case '关注':
             case 'watch': {
               const url = body.match(/https:\/\/[^\s，。！、]+/u)?.[0]
               const time = body.match(/(?:^|\s)(\d{1,2})(?:(?:[:：](\d{2}))|点(?:半)?)/)
-              need(url, '请用 /关注 09:00 https://… 希望留意的变化')
+              need(url, '请带上要关注的网址，比如「每天九点看看 https://example.com 有什么变化」。')
               let hour = Number(time?.[1] ?? 9)
               if (/^每天晚上/.test(text) && hour < 12) hour += 12
               const clock =
+                parsed.clock ??
                 String(hour).padStart(2, '0') + ':' + (time?.[2] || (time?.[0].includes('半') ? '30' : '00'))
               const prompt =
                 body
@@ -367,49 +468,39 @@ export function createHarness({
                   .trim() || '总结新增内容，标注原文链接'
               const id = watches.add(s, { clock, url, prompt, via })
               result = local(
-                '已设为每天 ' + clock + ' 检查。编号 ' + id + '，变化会留在「' + s.name + '」。',
+                '每天 ' + clock + ' 我会检查 ' + new URL(url).host + '，变化会留在「' + s.name + '」。',
                 { watch: id },
               )
               break
             }
             case '订阅': {
-              const web = db
-                .all('SELECT id,clock,prompt,url,enabled FROM watches WHERE space=?', s.id)
-                .map((w) => ({ ...w, label: w.id, title: w.prompt.slice(0, 54) + '\n' + w.url }))
-              const extensions = db
-                .all('SELECT id,clock,slug,input,enabled FROM routines WHERE space=?', s.id)
-                .map((r) => {
-                  const plugin = plugins.active(r.slug)
-                  return {
-                    ...r,
-                    label: 'P' + r.id,
-                    title:
-                      '/' +
-                      (plugin?.manifest.command || r.slug) +
-                      ' ' +
-                      r.input.slice(0, 80) +
-                      (plugin?.enabled ? '' : ' · 插件已停用'),
-                  }
-                })
-              const lines = [...web, ...extensions]
-                .sort((a, b) => a.clock.localeCompare(b.clock))
-                .map((r) => r.label + ' · ' + r.clock + ' ' + (r.enabled ? '' : '已暂停 ') + r.title)
-              result = local(lines.join('\n') || '还没有订阅。')
+              const items = schedules(db, s, plugins)
+              result = local(
+                items
+                  .map((r) => r.clock + ' · ' + r.title + (r.enabled && !r.paused ? '' : '（已暂停）'))
+                  .join('\n') || '还没有订阅。',
+              )
               break
             }
             case '暂停':
             case '恢复': {
-              const parsed = body.match(/^(P?)(\d+)$/i)
-              need(parsed, '请填写 /订阅 中的编号，例如 1 或 P1')
-              const service = parsed[1] ? routines : watches
-              const task = service.get(Number(parsed[2]))
-              need(task.space === s.id, '请确认订阅编号与工作区')
+              const items = schedules(db, s, plugins).filter(
+                (r) => body && (r.title.includes(body) || r.clock === body || r.url?.includes(body)),
+              )
+              need(items.length, '当前工作区没找到对应的提醒。可以说「看看我的订阅」。')
+              need(
+                items.length === 1,
+                '有几项提醒都符合，请再说具体一点。\n' +
+                  items.map((r) => r.clock + ' · ' + r.title).join('\n'),
+              )
+              const task = items[0]
+              const service = task.service === 'web' ? watches : routines
               service.toggle(task.id, op === '恢复')
-              result = local('已' + op + '订阅 ' + body + '。')
+              result = local('已' + op + '每天 ' + task.clock + ' 的「' + task.title + '」。')
               break
             }
             default:
-              throw new UserError('没有识别到这个指令。发 /帮助 查看用法。')
+              throw new UserError('我没听明白。直接描述你想做的事，或者问我「你能做什么？」')
           }
       } catch (e) {
         result = local(signal.aborted ? '已停止生成。' : safeError(e), { error: true })
@@ -420,7 +511,8 @@ export function createHarness({
       db.run("UPDATE messages SET meta=json_set(meta,'$.local',json('true')) WHERE id=?", source)
     result.meta = { ...result.meta, level }
     const message = db.say(s, 'assistant', result.body, null, result.meta)
-    return { ...result, message }
+    rememberQuestion(db, s, via, message, result.question)
+    return { body: result.body, meta: result.meta, message }
   }
   return {
     submit,

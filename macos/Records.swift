@@ -126,13 +126,16 @@ struct Schedule: Decodable, Identifiable {
     let checked: Double?
     var type: String { slug == nil ? "watch" : "plugin" }
     var key: String { type + String(id) }
-    var label: String { (slug == nil ? "" : "P") + String(id) }
 }
 struct Example: Codable { let input, contains: String }
+struct PluginPhrase: Codable { let say, input: String }
 struct Manifest: Codable {
     let api: Int
     let name, description, version, command, example: String
     let triggers, permissions, domains: [String]
+    let phrases: [PluginPhrase]?
+    var starter: String { (triggers.first ?? command) + " " }
+    var illustration: String { (starter + example).trimmed }
     let tests: [Example]
 }
 struct ExtensionInfo: Decodable, Identifiable {
@@ -142,7 +145,7 @@ struct ExtensionInfo: Decodable, Identifiable {
     let error, hash, active: String?
     let permissionLabels: [String]
     var id: String { slug }
-    var name: String { manifest?.name ?? installed?.name ?? slug }
+    var name: String { manifest?.name ?? installed?.name ?? "等待插件完成" }
     var changed: Bool { hash != nil && hash != active }
     var status: String {
         if error != nil { return "待检查" }
@@ -174,9 +177,46 @@ struct Weixin: Decodable {
         return state == "online" ? "微信在线" : "微信状态"
     }
 }
+struct Provider: Decodable, Identifiable {
+    let name, base, model: String
+    let local: Bool?
+    var id: String { base }
+}
+struct AgentModel: Decodable, Identifiable {
+    let id, name: String
+    let account: Bool?
+}
+struct AgentInfo: Decodable, Identifiable {
+    let id, name, status, detail: String
+    let models: [AgentModel]
+    var icon: String {
+        switch id {
+        case "codex": return "terminal"
+        case "dsh": return "water.waves"
+        default: return "triangle"
+        }
+    }
+}
+struct AgentList: Decodable { let agents: [AgentInfo] }
+struct ModelList: Decodable { let models: [String] }
 struct AppInfo: Decodable {
-    let name, model, router, endpoint, data, pluginPath, cwd: String
-    let hasKey, web, music, chrome, codex, agy, custom: Bool
+    let name, model, base, router, routerModel, routerBase, data, pluginPath, cwd: String
+    let backend, agentModel, codeAgent, browserAgent: String
+    let providers: [Provider]
+    let hasKey, hasRouterKey, modelReady, needsSetup, web, music, chrome, codex, agy, custom: Bool
+    var service: String {
+        switch backend {
+        case "codex": return "Codex"
+        case "dsh": return "DeepSeek Harness"
+        case "agy": return "Antigravity"
+        case "offline": return "离线"
+        default: return URL(string: base)?.host ?? "自定义服务"
+        }
+    }
+    var modelLabel: String {
+        if !modelReady { return "配置对话模型" }
+        return backend == "api" || backend == "local" ? model : service
+    }
 }
 enum ContextLevel: String, Decodable, Identifiable, CaseIterable {
     case space, thread, single
@@ -222,7 +262,7 @@ struct Snapshot: Decodable {
     var enabled: [ExtensionInfo] { plugins.filter { $0.enabled && $0.installed != nil } }
     var moments: [Memory] { memories.filter { $0.kind == "moment" } }
     var title: String { threads.first(where: { $0.key == space.key && !$0.title.isEmpty })?.title ?? "新对话" }
-    func spaceName(_ id: Int) -> String { spaces.first(where: { $0.id == id })?.name ?? "工作区 \(id)" }
+    func spaceName(_ id: Int) -> String { spaces.first(where: { $0.id == id })?.name ?? "原工作区" }
 }
 struct SearchHit: Decodable {
     let id, space: Int
@@ -251,7 +291,7 @@ enum SectionID: String, CaseIterable, Identifiable {
     }
 }
 enum Mode: String, CaseIterable, Identifiable {
-    case auto, moment, document, codex, agy, plugin
+    case auto, moment, document, codex, agy, plugin, browser
     var id: String { rawValue }
     var name: String {
         switch self {
@@ -260,6 +300,7 @@ enum Mode: String, CaseIterable, Identifiable {
         case .document: return "写文档"
         case .codex: return "Codex Desktop"
         case .agy: return "Antigravity Desktop"
+        case .browser: return "浏览器任务"
         case .plugin: return "开发插件"
         }
     }
@@ -270,16 +311,18 @@ enum Mode: String, CaseIterable, Identifiable {
         case .document: return "doc.text"
         case .codex: return "chevron.left.forwardslash.chevron.right"
         case .agy: return "triangle"
+        case .browser: return "safari"
         case .plugin: return "puzzlepiece.extension"
         }
     }
     var placeholder: String {
         switch self {
-        case .auto: return "说点什么，或输入 / 使用插件…"
+        case .auto: return "想聊什么，或者要我帮你做点什么？"
         case .moment: return "今天发生了什么？可以附上一张照片…"
         case .document: return "想写一份怎样的文档？"
         case .codex: return "写下任务，确认后交给 Codex Desktop…"
         case .agy: return "写下任务，确认后交给 Antigravity Desktop…"
+        case .browser: return "写下查阅任务，确认后交给指定的桌面应用…"
         case .plugin: return "想让阿序多一项什么能力？"
         }
     }
@@ -290,7 +333,8 @@ struct Draft {
     var picture: Data?
 }
 enum Panel {
-    case space, search, history, settings, project, wechat, help
+    case space, search, history, settings, project, wechat, help, executors
+    case models(Bool)
     case memory(Memory?, Category, Bool)
     case recap
     case photo(Int)

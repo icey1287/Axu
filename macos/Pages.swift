@@ -280,7 +280,7 @@ struct PluginsPage: View {
             Spacer(minLength: 0)
             HStack {
                 if let m = item.installed, item.enabled {
-                    Quiet("/" + m.command, "arrow.up.right", tint: .burnt) { ws.insert("/" + m.command + " ") }
+                    Quiet("在对话中使用", "arrow.up.right", tint: .burnt) { ws.insert(m.starter) }
                 }
                 Spacer()
                 Push(item.changed ? "试跑与审阅" : "管理", icon: "chevron.right", small: true) {
@@ -330,8 +330,8 @@ struct JobsPage: View {
                     ForEach(jobs) { job in
                         VStack(alignment: .leading, spacing: 13) {
                             HStack {
-                                Pill("#\(job.id) · " + job.name, .dusk)
-                                Quiet(state.spaceName(job.space) + "  /  对话 \(job.thread)", "arrow.up.right") {
+                                Pill(job.name, .dusk)
+                                Quiet("回到「" + state.spaceName(job.space) + "」的原对话", "arrow.up.right") {
                                     ws.focus(job.space, thread: job.thread)
                                 }
                                 Spacer()
@@ -339,7 +339,7 @@ struct JobsPage: View {
                             }
                             Text(job.prompt).font(.system(size: 15, weight: .medium)).lineLimit(5).lineSpacing(4)
                                 .textSelection(.enabled)
-                            if let path = job.cwd {
+                            if let path = job.cwd, job.plugin == nil {
                                 Text(path).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(
                                     Color.hint
                                 ).textSelection(.enabled)
@@ -408,7 +408,7 @@ struct AutomationPage: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Pill("每天 " + item.clock, .burnt)
-                Text("#" + item.label).captioned()
+
                 Quiet(state.spaceName(item.space), "arrow.up.right") { ws.focus(item.space, thread: item.thread) }
                 if item.wx { Pill("微信提醒", .leaf) }
                 Spacer()
