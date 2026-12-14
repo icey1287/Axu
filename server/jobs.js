@@ -138,6 +138,7 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
         mkdirSync(job.cwd, { recursive: true, mode: 0o700 })
       need(projectFolder(c, job.cwd) === job.cwd, '目录发生变化，需要重新确认')
       const scope = db.space(job.space)
+      if(job.plugin&&!observe) db.pref('buildBase.'+job.id,plugins.fingerprint(job.plugin))
       const title = '[阿序 / ' + scope.name + '] ' + job.prompt.replace(/\s+/g, ' ').slice(0, 44)
       const instruction = job.plugin
         ? plugins.brief(job.plugin, job.prompt)
@@ -158,8 +159,8 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
         typeof response === 'string' ? { status: 'done', result: response } : response
       let text = result
       if (job.plugin && status === 'done') {
-        const note = await plugins.checkBuild(job.plugin)
-        text = note + '\n\n' + text
+        text = await plugins.stage(job.plugin,result,db.pref('buildBase.'+job.id))
+        db.pref('buildBase.'+job.id,null)
       }
       write(job, status, text)
     } catch (e) {

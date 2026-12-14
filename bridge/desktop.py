@@ -30,7 +30,7 @@ def new_thread(request):
         opts = {
             "cwd": request["cwd"], "threadSource": "user", "ephemeral": False,
             "approvalPolicy": "on-request", "approvalsReviewer": "user",
-            "sandbox": "workspace-write",
+            "sandbox": "read-only" if request.get("plugin") else "workspace-write",
         }
         thread = rpc.request("thread/start", opts, timeout=20)["thread"]
         tid = thread["id"]
@@ -38,7 +38,7 @@ def new_thread(request):
         try:
             rpc.request("thread/settings/update", {
                 "threadId": tid, "approvalPolicy": "on-request", "approvalsReviewer": "user",
-                "permissions": ":workspace",
+                "permissions": ":read-only" if request.get("plugin") else ":workspace",
             })
         except RPCError:
             # Older app-server versions already received the policy in thread/start.
@@ -71,7 +71,7 @@ def stream(path, cursor, marker):
         if status != "completed":
             emit("aborted")
         else:
-            emit("completed", result=str(last.get("last_agent_message") or "")[-24000:])
+            emit("completed", result=str(last.get("last_agent_message") or "")[-128000:])
         return
     emit("detached")
 

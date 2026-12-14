@@ -99,6 +99,7 @@ export function dispatchCodex(c, job, signal, report) {
     child.stdin.end(
       JSON.stringify({
         threadId: job.external,
+        plugin: !!job.plugin,
         observe: job.observe,
         cursor: job.cursor,
         marker: job.marker,

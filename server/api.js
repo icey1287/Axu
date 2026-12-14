@@ -148,6 +148,8 @@ export function createApp(runtime) {
       plugins: plugins.list(),
       permissions: permissionNames,
       system: {
+        web: db.pref('tool.web')!==false,
+        music: db.pref('tool.music')!==false,
         model: config.model,
         router: config.router,
         hasKey: !!config.key,
@@ -163,6 +165,11 @@ export function createApp(runtime) {
       },
     }
     return c.json(data)
+  })
+  app.post('/api/tools',async c=>{
+    const {key,enabled}=await parse(c,z.object({key:z.enum(['music','web']),enabled:z.boolean()}))
+    db.pref('tool.'+key,enabled)
+    return c.json({ok:true})
   })
   app.get('/api/search', (c) => {
     const q = z.string().trim().min(1).max(100).parse(c.req.query('q')).toLowerCase()
@@ -239,6 +246,7 @@ export function createApp(runtime) {
     else jobs.action(id(c), action)
     return c.json({ ok: true })
   })
+  app.get('/api/memory/:id',c=>c.json(need(db.get('SELECT * FROM memories WHERE id=?',id(c)),'记忆不存在',404)))
   app.post('/api/memories/:id', async (c) => {
     const p = await parse(
       c,
@@ -279,6 +287,7 @@ export function createApp(runtime) {
     return binary(c, exportDoc(db, doc), 'application/zip', doc.title + '.zip')
   })
   app.post('/api/music', async (c) => {
+    need(db.pref('tool.music')!==false,'请先在插件页启用音频转谱')
     const m = await parse(
       c,
       z.object({
@@ -373,6 +382,7 @@ export function createApp(runtime) {
     return c.json(status)
   })
   app.get('/model/:file', (c) => {
+    need(db.pref('tool.music')!==false,'音频转谱已关闭')
     const file = z.enum(['model.json', 'group1-shard1of1.bin']).parse(c.req.param('file'))
     return binary(
       c,

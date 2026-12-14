@@ -77,9 +77,7 @@ test('一句话创建开发任务，经 Desktop 按规范产出、审阅、热�
       assert.ok(job.instruction.includes('axu.json'))
       report({ event: 'prepared', threadId: 'test-id', cursor: 1 })
       report({ event: 'opened' })
-      writeFileSync(
-        join(job.cwd, 'axu.json'),
-        JSON.stringify({
+      const manifest = JSON.stringify({
           api: 1,
           name: '回声',
           command: '回声',
@@ -87,10 +85,8 @@ test('一句话创建开发任务，经 Desktop 按规范产出、审阅、热�
           description: '原样返回文字',
           permissions: [],
           tests: [{ input: 'abc', contains: 'abc' }],
-        }),
-      )
-      writeFileSync(join(job.cwd, 'index.js'), 'function run(i){return i.text}')
-      return '已交付'
+        })
+      return ['```json',manifest,'```','```js','function run(i){return i.text}','```'].join('\n')
     },
   })
   const h = createHarness({ ...ctx, jobs })

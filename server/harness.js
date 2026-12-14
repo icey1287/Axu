@@ -285,6 +285,7 @@ export function createHarness({
             }
             case '读取':
             case '搜索': {
+              need(db.pref('tool.web')!==false,'请先在插件页启用网页读取')
               need(body, '请补充网址或搜索词。')
               result = await browse({ s, body, search: op === '搜索', signal })
               break
