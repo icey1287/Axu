@@ -304,6 +304,7 @@ struct PluginReview: View {
                 }
                 HintBlock {
                     Text("此版本可以做什么").font(.system(size: 13, weight: .semibold))
+                    RuntimeNotice(manifest: m)
                     Text(
                         item.permissionLabels.isEmpty ? "无需额外权限" : item.permissionLabels.joined(separator: "  ·  ")
                     ).captioned(.ink)
@@ -359,6 +360,15 @@ struct PluginReview: View {
             if item.manifest == nil { Text(item.error ?? "尚未找到有效插件。").captioned(.clay) }
             if item.hash != nil && fingerprint != item.hash { Text("文件已经更新，请关闭后重新审阅。").captioned(.clay) }
             HStack {
+                if !item.bundled, !fingerprint.isEmpty {
+                    let hash = fingerprint
+                    DotButton("trash", "卸载插件") {
+                        ws.confirm("卸载「" + item.name + "」？", "会移除插件源码、依赖、存储和相关定时设置，保留已经生成的作品。") {
+                            ws.change(
+                                "plugin", ["action": "uninstall", "slug": item.slug, "hash": hash], note: "插件已卸载")
+                        }
+                    }
+                }
                 if !item.bundled { Quiet("让 Codex 修改", "square.and.pencil") { ws.present(.build(item.slug, "")) } }
                 if item.previous { Quiet("回退", "arrow.uturn.backward") { run("rollback") } }
                 Spacer()

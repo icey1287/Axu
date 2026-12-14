@@ -14,6 +14,7 @@ struct FilePluginReview: View {
     @State private var checking = false
     @State private var failure = ""
     @State private var reviewed: String?
+    @State private var code = ""
     private var input: String { format.audio ? "录音" : "文件" }
     private var usable: Bool { item.enabled && !item.changed && item.error == nil }
     private func choose() {
@@ -42,6 +43,9 @@ struct FilePluginReview: View {
                 switch action {
                 case "test": status = "示例文件转换成功。"
                 case "enable": status = "已启用。选一份" + input + "试试。"
+                case "rollback":
+                    ws.present(nil)
+                    ws.toast("已恢复上一版")
                 default: status = "已停用。"
                 }
             } catch {
@@ -81,8 +85,33 @@ struct FilePluginReview: View {
             }
             HintBlock {
                 Label("仅在这台 Mac 上处理", systemImage: "lock").font(.system(size: 13.5, weight: .semibold))
+                if let manifest = item.manifest { RuntimeNotice(manifest: manifest) }
                 Text("插件只接收你选择的" + input + "内容，不能联网。生成的文件保存在「" + space.name + "」的作品集里。").captioned(.ink).fixedSize(
                     horizontal: false, vertical: true)
+            }
+            if !item.bundled {
+                HStack(spacing: 14) {
+                    Quiet("让 Codex 修改", "square.and.pencil") { ws.present(.build(item.slug, "")) }
+                    if item.previous { Quiet("回退", "arrow.uturn.backward") { manage("rollback") } }
+                    if item.manifest?.api == 3, let reviewed {
+                        Quiet(code.isEmpty ? "查看源码" : "收起源码", "chevron.left.forwardslash.chevron.right") {
+                            if !code.isEmpty {
+                                code = ""
+                                return
+                            }
+                            ws.perform {
+                                let src = try await ws.link.call(
+                                    "pluginSource", ["hash": reviewed], as: PluginCode.self)
+                                code = src.code
+                            }
+                        }
+                    }
+                }.disabled(checking || running)
+                if !code.isEmpty {
+                    ScrollView([.vertical, .horizontal]) {
+                        Text(verbatim: code).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                    }.frame(height: 120)
+                }
             }
             if let problem = item.error { Text(problem).captioned(.clay) }
             if reviewed != item.hash { Text("文件已更新，请重新打开插件。").captioned(.clay) }
@@ -142,5 +171,25 @@ struct FilePluginReview: View {
                 }
             }.disabled(checking || reviewed == nil || reviewed != item.hash || running)
         }.onAppear { reviewed = item.hash }.onDisappear { stop() }
+    }
+}
+
+struct RuntimeNotice: View {
+    let manifest: Manifest
+    var body: some View {
+        if let runtime = manifest.runtime {
+            HStack {
+                Pill(runtime == "node" ? "Node.js" : "Python", .dusk)
+                Text("独立运行环境").captioned(.hint)
+                if let url = manifest.project.flatMap(URL.init(string:)), url.scheme == "https" {
+                    Link("项目主页", destination: url).captioned(.burnt)
+                }
+            }
+            if let deps = manifest.dependencies, !deps.isEmpty {
+                Text("首次试跑或启用会从公共仓库下载依赖和关联包。").captioned(.burnt)
+                Text(deps.sorted(by: { $0.key < $1.key }).map { $0.key + " " + $0.value }.joined(separator: "、"))
+                    .captioned(.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }

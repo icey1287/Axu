@@ -124,6 +124,9 @@ async function worker(path, data, test, signal) {
     signal.throwIfAborted()
     throw new UserError('插件运行失败或超时，请检查插件版本和文件。')
   }
+  return outputFile(out)
+}
+function outputFile(out) {
   if (typeof out?.error === 'string') throw new UserError(out.error.slice(0, 250))
   need(typeof out?.base64 === 'string' && out.base64.length > 0, '插件没有生成文件。')
   const bytes = Buffer.from(out.base64, 'base64')
@@ -136,7 +139,7 @@ async function worker(path, data, test, signal) {
   return { bytes, summary }
 }
 
-export function filePlugins({ db, scope, source, active }) {
+export function filePlugins({ db, scope, source, active, env }) {
   const busy = new Map()
   const cancel = (slug) => busy.get(slug)?.abort()
   function check({ slug, hash }) {
@@ -160,11 +163,14 @@ export function filePlugins({ db, scope, source, active }) {
       signal.throwIfAborted()
       folder = await realpath(await mkdtemp(join(tmpdir(), 'axu-convert-')))
       const script = join(folder, 'convert.cjs')
-      await writeFile(script, code, { flag: 'wx', mode: 0o600 })
+      if (manifest.api === 2) await writeFile(script, code, { flag: 'wx', mode: 0o600 })
       const format = manifest.converter
       const input = test ? Buffer.alloc(0) : await contents(selection.path, format, folder, signal)
       signal.throwIfAborted()
-      const { bytes, summary } = await worker(script, input, test, signal)
+      const { bytes, summary } =
+        manifest.api === 3
+          ? outputFile(await env.run(item, input, { test, signal }))
+          : await worker(script, input, test, signal)
       signal.throwIfAborted()
       if (test) return 1
       check(item)

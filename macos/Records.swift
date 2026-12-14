@@ -202,6 +202,8 @@ struct Manifest: Codable {
     let api: Int
     let name, description, version: String
     let command, example: String?
+    let runtime, project: String?
+    let dependencies: [String: String]?
     let converter: Converter?
     let triggers, permissions, domains: [String]?
     let phrases: [PluginPhrase]?
@@ -332,7 +334,9 @@ struct Snapshot: Decodable {
     let watches, routines, goals: [Schedule]
     let plugins: [ExtensionInfo]
     let system: AppInfo
-    var enabled: [ExtensionInfo] { plugins.filter { $0.enabled && $0.installed?.api == 1 } }
+    var enabled: [ExtensionInfo] {
+        plugins.filter { $0.enabled && $0.installed != nil && $0.installed?.converter == nil }
+    }
     var moments: [Memory] { memories.filter { $0.kind == "moment" } }
     var title: String { threads.first(where: { $0.key == space.key && !$0.title.isEmpty })?.title ?? "新对话" }
     func spaceName(_ id: Int) -> String { spaces.first(where: { $0.id == id })?.name ?? "原工作区" }

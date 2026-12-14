@@ -154,7 +154,7 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
       if (job.plugin && !observe) db.pref('buildBase.' + job.id, plugins.fingerprint(job.plugin))
       const title = '[阿序 / ' + scope.name + '] ' + job.prompt.replace(/\s+/g, ' ').slice(0, 44)
       const instruction = job.plugin
-        ? plugins.brief(job.plugin, job.prompt)
+        ? await plugins.brief(job.plugin, job.prompt, controller.signal)
         : job.purpose === 'browser'
           ? '这是已确认的浏览器查阅任务。只读核对公开资料，返回链接、来源和未能验证的内容。不要修改文件、登录、提交表单、购买或发消息。\n\n' +
             job.prompt
