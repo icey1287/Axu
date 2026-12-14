@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { need, safeError, UserError } from './errors.js'
-import { request, origin, readImage, outbound } from './ilink.js'
+import { request, origin, readImage, readMedia, outbound } from './ilink.js'
 
 const pause = (ms, signal) => delay(ms, null, { signal }).catch(() => {})
 export const channelFor = (account) =>
@@ -13,7 +13,7 @@ export const channelFor = (account) =>
         .slice(0, 24)
     : null
 
-export function createWeixin({ db, config, submit, api = request, photo = readImage }) {
+export function createWeixin({ db, config, submit, api = request, photo = readImage, download = readMedia }) {
   let account = db.pref('wx.account')
   let live,
     currentTurn,
@@ -264,17 +264,41 @@ export function createWeixin({ db, config, submit, api = request, photo = readIm
             .map((i) => i.text_item?.text || i.voice_item?.text || '')
             .filter(Boolean)
             .join('\n')
-          const img = items.find((i) => i.type === 2)?.image_item
-          const image = img ? await photo(img, signal) : undefined
-          need(text || image, '请发送文字、带文字转写的语音或照片。')
-          signal.throwIfAborted()
           const controller = new AbortController()
           currentTurn = { owner: via, controller }
+          const token = AbortSignal.any([signal, controller.signal])
+          const attachments = items.filter(
+            (item) => item.image_item || item.file_item || (item.voice_item && !item.voice_item.text?.trim()),
+          )
+          need(attachments.length <= 1, '请一次发送一份附件，配文可以一起发。')
+          const item = attachments[0]
+          let image, attachment
+          if (item?.image_item) image = await photo(item.image_item, token)
+          else if (item) {
+            const data = item.file_item || item.voice_item
+            need(!data.len || Number(data.len) <= 8 * 1024 * 1024, '请发一份 8 MB 以内的附件。')
+            const bytes = await download(data, token)
+            if (item.file_item && /\.(?:png|jpe?g|webp)$/i.test(data.file_name)) image = bytes
+            else {
+              const name = item.file_item
+                ? data.file_name
+                : bytes.subarray(0, 12).toString('ascii').includes('SILK')
+                  ? '语音.silk'
+                  : bytes.toString('ascii', 0, 4) === 'RIFF'
+                    ? '语音.wav'
+                    : '语音.m4a'
+              need(name, '请发送带文件名和扩展名的附件。')
+              attachment = { name, bytes, voiceMessage: !!item.voice_item }
+            }
+          }
+          need(text || image || attachment, '请发文字、照片、录音或文档。')
+          token.throwIfAborted()
           const answer = await submit({
             text,
             image,
+            attachment,
             via,
-            signal: AbortSignal.any([signal, controller.signal]),
+            signal: token,
           })
           const space = db.space(answer.space)
           const links = answer.meta.links
@@ -290,7 +314,9 @@ export function createWeixin({ db, config, submit, api = request, photo = readIm
             answer.body +
             (links ? '\n\n' + links : '')
         } catch (e) {
-          reply = safeError(e, '暂时无法处理，请在 Mac 上查看。')
+          reply = currentTurn?.controller.signal.aborted
+            ? '已停止生成。'
+            : safeError(e, '暂时无法处理，请在 Mac 上查看。')
         } finally {
           currentTurn = undefined
         }

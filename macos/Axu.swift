@@ -8,6 +8,15 @@ import SwiftUI
 final class AxuDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
     static func main() {
         signal(SIGPIPE, SIG_IGN)
+        switch CommandLine.arguments.dropFirst().first {
+        case "--axu-scan":
+            MediaReader.scan(FileHandle.standardInput.readDataToEndOfFile())
+            return
+        case "--axu-speech":
+            MediaReader.speech(FileHandle.standardInput.readDataToEndOfFile())
+            return
+        default: break
+        }
         if CommandLine.arguments.dropFirst().first == "--axu-embed" {
             // Native sentence vectors stay on the Mac, including for online chat.
             let bytes = FileHandle.standardInput.readDataToEndOfFile()
@@ -34,7 +43,9 @@ final class AxuDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             }
             var output = ""
             for index in 0..<min(100, pdf.pageCount) {
-                guard let page = pdf.page(at: index)?.string, !page.isEmpty else { continue }
+                guard let original = pdf.page(at: index) else { continue }
+                let page = MediaReader.pageText(original, scan: index < 5)
+                if page.isEmpty { continue }
                 output += String(page.prefix(120_000 - output.count)) + "\n"
                 if output.count >= 120_000 { break }
             }

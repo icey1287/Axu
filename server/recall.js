@@ -90,7 +90,9 @@ export async function semanticRecall(db, s, text, c, signal) {
   try {
     const output = await embed(
       c.reader,
-      [text, ...missing.map((x) => x.body)].map((x) => x.slice(0, 320)),
+      [text, ...missing.map((x) => [x.body, db.mediaText(x.id)].filter(Boolean).join(' '))].map((x) =>
+        x.slice(0, 320),
+      ),
       signal,
     )
     signal?.throwIfAborted()

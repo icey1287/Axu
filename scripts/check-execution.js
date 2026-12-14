@@ -75,8 +75,14 @@ try {
     )
     console.log('三个工作日、两条回执、含新增岗位 ✓')
   } else {
+    const fromFile = process.argv.includes('--attachment')
     const r = await runtime.harness.submit({
-      text: '读文稿目录下的个人简历.txt，联网查海风实验室和湖畔工作室的招聘，分别打开两家的原文，筛选出我能胜任的岗位，把公司、岗位、编号、原文链接存成表格 ~/Documents/匹配.csv 。',
+      ...(fromFile
+        ? { attachment: { name: '个人简历.txt', bytes: readFileSync(join(documents, '个人简历.txt')) } }
+        : {}),
+      text:
+        (fromFile ? '读附件里的简历' : '读文稿目录下的个人简历.txt') +
+        '，联网查海风实验室和湖畔工作室的招聘，分别打开两家的原文，筛选出我能胜任的岗位，把公司、岗位、编号、原文链接存成表格 ~/Documents/匹配.csv 。',
       via: 'wx:sample',
     })
     console.log(

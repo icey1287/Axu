@@ -17,6 +17,7 @@
   <key>NSHumanReadableCopyright</key><string>© 2026 Axu contributors</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSMultipleInstancesProhibited</key><true/>
+  <key>NSSpeechRecognitionUsageDescription</key><string>在这台 Mac 上把你发来的语音转为文字。不会从麦克风录音。</string>
   <key>NSAppleEventsUsageDescription</key><string>阿序通过你确认的任务操作桌面应用，确认发送后可使用「邮件」发信。</string>
   <key>NSDesktopFolderUsageDescription</key><string>按你的要求查找、阅读和整理桌面上的文件。</string>
   <key>NSDownloadsFolderUsageDescription</key><string>按你的要求查找、阅读和整理下载的文件。</string>

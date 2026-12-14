@@ -104,6 +104,12 @@ struct Composer: View {
     @State private var over = false
     private var empty: Bool {
         ws.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && ws.draft.picture == nil
+            && ws.draft.attachment == nil
+    }
+    private var hint: String {
+        if let file = ws.draft.attachment { return file.audio ? "想听写，还是提炼录音要点？" : "想了解这份文档的什么内容？" }
+        guard ws.draft.picture != nil else { return ws.draft.mode.placeholder }
+        return ws.draft.mode == .moment ? "为照片写一句话…" : "问问照片里的细节，或写下这一刻…"
     }
     var suggestions: [(String, String)] {
         guard ws.draft.mode == .auto, ws.draft.text == "/" else { return [] }
@@ -115,7 +121,8 @@ struct Composer: View {
             return
         }
         ws.draft.picture = data
-        ws.draft.mode = .moment
+        ws.draft.attachment = nil
+        if ws.draft.mode != .moment { ws.draft.mode = .auto }
         ws.focusToken += 1
     }
     var body: some View {
@@ -130,9 +137,21 @@ struct Composer: View {
                     }
                 }
             }
+            if let file = ws.draft.attachment {
+                HStack(spacing: 10) {
+                    Image(systemName: file.audio ? "waveform" : "doc.text").foregroundStyle(Color.burnt)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(file.name).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(
+                            .middle)
+                        Text(file.audio ? "在本机转为文字" : "在本机提取文字").captioned()
+                    }
+                    Spacer()
+                    DotButton("xmark.circle.fill", "移除附件") { ws.draft.attachment = nil }
+                }.padding(11).background(Color.soft, in: RoundedRectangle(cornerRadius: 11))
+            }
             ZStack(alignment: .topLeading) {
                 if ws.draft.text.isEmpty {
-                    Text(ws.draft.picture == nil ? ws.draft.mode.placeholder : "为照片写一句话…")
+                    Text(hint)
                         .font(.system(size: large ? 15.5 : 15)).foregroundStyle(Color(hex: 0x9c9e94)).padding(
                             .top, 3
                         ).padding(.leading, 1)
@@ -161,6 +180,7 @@ struct Composer: View {
             }
             HStack(spacing: 5) {
                 DotButton("photo.badge.plus", "添加照片", size: 16) { ws.chooseImage(attach) }
+                DotButton("paperclip", "添加文档或录音", size: 16) { ws.chooseAttachment() }
                 Menu {
                     ForEach(state.enabled) { p in
                         if let m = p.installed {
@@ -182,7 +202,9 @@ struct Composer: View {
                             ws.focusToken += 1
                         } label: {
                             Label(mode.name, systemImage: ws.draft.mode == mode ? "checkmark" : mode.symbol)
-                        }.disabled(ws.draft.picture != nil && mode != .moment)
+                        }.disabled(
+                            mode != .auto
+                                && (ws.draft.attachment != nil || (ws.draft.picture != nil && mode != .moment)))
                     }
                 } label: {
                     HStack(spacing: 6) {
@@ -217,16 +239,14 @@ struct Composer: View {
         )
         .overlay(RoundedRectangle(cornerRadius: 19).stroke(over ? Color.ember : Color(hex: 0xe1e0d8)))
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first, url.isFileURL,
-                ["jpg", "jpeg", "png", "webp"].contains(url.pathExtension.lowercased()),
-                let attrs = try? url.resourceValues(forKeys: [.fileSizeKey]),
-                (attrs.fileSize ?? 0) <= 8 * 1024 * 1024, let data = try? Data(contentsOf: url)
-            else {
-                ws.toast("请拖入 8 MB 内的 JPG、PNG 或 WebP 图片。")
+            guard urls.count == 1, let url = urls.first, url.isFileURL else {
+                ws.toast("请一次拖入一份附件。")
                 return false
             }
-            attach(data)
-            return true
+            if ["jpg", "jpeg", "png", "webp", "heic", "heif"].contains(url.pathExtension.lowercased()) {
+                return ws.loadPhoto(url, attach)
+            }
+            return ws.acceptAttachment(url)
         } isTargeted: {
             over = $0
         }
@@ -264,7 +284,9 @@ struct Conversation: View {
                                 Bubble(line: line, state: state)
                             }
                             if let draft = ws.pending[state.space.key], state.history.last?.role != "user" {
-                                UserBalloon(text: draft.text, picture: draft.picture)
+                                UserBalloon(
+                                    text: draft.attachment.map { "附件 · " + $0.name + "\n" + draft.text }
+                                        ?? draft.text, picture: draft.picture)
                             }
                             if ws.busy {
                                 HStack(alignment: .top, spacing: 12) {

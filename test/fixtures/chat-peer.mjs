@@ -66,7 +66,11 @@ for await (let line of createInterface({ input: process.stdin })) {
     const sessionId = 'acp-one'
     if (method === 'initialize') {
       assert.deepEqual(p.clientCapabilities, {})
-      reply({ protocolVersion: 1, agentCapabilities: {}, authMethods: [] })
+      reply({
+        protocolVersion: 1,
+        agentCapabilities: behavior === 'vision' ? { promptCapabilities: { image: true } } : {},
+        authMethods: [],
+      })
     } else if (method === 'session/new') {
       assert.deepEqual(p.mcpServers, [])
       assert.equal(p.cwd, process.cwd())
@@ -87,7 +91,17 @@ for await (let line of createInterface({ input: process.stdin })) {
       assert.equal(p.value, '["example","small"]')
       reply({ configOptions: [] })
     } else if (method === 'session/prompt') {
-      const data = JSON.parse(p.prompt[0].text.split('\n').at(-1))
+      const data = JSON.parse(
+        p.prompt
+          .find((x) => x.type === 'text')
+          .text.split('\n')
+          .at(-1),
+      )
+      if (behavior === 'vision') {
+        const pic = p.prompt.find((x) => x.type === 'image')
+        assert.equal(pic.mimeType, 'image/png')
+        assert.ok(pic.data.startsWith('iVBOR'))
+      }
       const chunk = (text) =>
         notify('session/update', {
           sessionId,

@@ -10,11 +10,11 @@ export async function complete(
   c,
   system,
   input,
-  { tools, signal, max = 2200, history = [], onStepFinish, onText, retries = 2, finished } = {},
+  { tools, image, signal, max = 2200, history = [], onStepFinish, onText, retries = 2, finished } = {},
 ) {
   c = { ...c }
   if (!canChat(c)) throw new UserError('请在 Mac 的「设置 → 对话模型」中选择对话方式')
-  if (isAgent(c.backend)) return agentChat(c, system, input, { history, onText, signal })
+  if (isAgent(c.backend)) return agentChat(c, system, input, { history, onText, signal, image })
   const [{ createOpenAICompatible }, { generateText, streamText }] = await Promise.all([
     import('@ai-sdk/openai-compatible'),
     import('ai'),
@@ -31,7 +31,18 @@ export async function complete(
   const options = {
     model: provider.chatModel(c.model),
     system,
-    messages: [...history, { role: 'user', content: input }],
+    messages: [
+      ...history,
+      {
+        role: 'user',
+        content: image
+          ? [
+              { type: 'text', text: input },
+              { type: 'image', image: image.bytes, mediaType: image.mime },
+            ]
+          : input,
+      },
+    ],
     maxOutputTokens: max,
     maxRetries: retries,
     abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,

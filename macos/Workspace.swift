@@ -161,7 +161,7 @@ import UniformTypeIdentifiers
         guard let s = snapshot?.space else { return }
         let value = custom ?? draft
         let text = value.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || value.picture != nil else { return }
+        guard !text.isEmpty || value.picture != nil || value.attachment != nil else { return }
         guard !busy else {
             toast("这段对话正在处理上一条消息")
             return
@@ -175,6 +175,9 @@ import UniformTypeIdentifiers
         request["text"] = text
         request["mode"] = extra["mode"] as? String ?? value.mode.rawValue
         if let image = value.picture { request["image"] = image.base64EncodedString() }
+        if let file = value.attachment {
+            request["attachment"] = ["name": file.name, "base64": file.bytes.base64EncodedString()]
+        }
         pending[source] = value
         if custom == nil { drafts.removeValue(forKey: source) }
         go(.chat)
@@ -282,11 +285,42 @@ import UniformTypeIdentifiers
     func showFolder(_ path: String) {
         NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
     }
+    private static let attachments = Set([
+        "pdf", "docx", "rtf", "md", "txt", "csv", "tsv", "json", "yaml", "yml", "xml", "html", "htm", "log", "srt",
+        "vtt", "js", "ts", "py", "swift", "tex", "m4a", "mp3", "aiff", "aif", "wav", "flac", "aac", "caf", "silk",
+    ])
+    func chooseAttachment() {
+        let dialog = NSOpenPanel()
+        dialog.allowedContentTypes = Self.attachments.compactMap { UTType(filenameExtension: $0) }
+        dialog.allowsMultipleSelection = false
+        guard dialog.runModal() == .OK, let path = dialog.url else { return }
+        acceptAttachment(path)
+    }
+    @discardableResult
+    func acceptAttachment(_ path: URL) -> Bool {
+        guard path.isFileURL, Self.attachments.contains(path.pathExtension.lowercased()),
+            let attrs = try? path.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+            attrs.isRegularFile == true, let size = attrs.fileSize, size > 0, size <= 8 * 1024 * 1024,
+            let data = try? Data(contentsOf: path), data.count <= 8 * 1024 * 1024
+        else {
+            toast("请选择 8 MB 以内的 PDF、Word、文本文件或录音。")
+            return false
+        }
+        draft.attachment = DraftAttachment(name: path.lastPathComponent, bytes: data)
+        draft.picture = nil
+        draft.mode = .auto
+        focusToken += 1
+        return true
+    }
     func chooseImage(_ receive: (Data) -> Void) {
         let dialog = NSOpenPanel()
         dialog.allowedContentTypes = [.jpeg, .png, .webP, .heic, .heif]
         dialog.allowsMultipleSelection = false
         guard dialog.runModal() == .OK, let path = dialog.url else { return }
+        loadPhoto(path, receive)
+    }
+    @discardableResult
+    func loadPhoto(_ path: URL, _ receive: (Data) -> Void) -> Bool {
         do {
             let info = try path.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey])
             guard (info.fileSize ?? 0) <= 32 * 1024 * 1024 else { throw AxuError("照片过大，请另选一张。") }
@@ -302,6 +336,10 @@ import UniformTypeIdentifiers
             } else {
                 receive(bytes)
             }
-        } catch { toast(error.localizedDescription) }
+            return true
+        } catch {
+            toast(error.localizedDescription)
+            return false
+        }
     }
 }

@@ -5,7 +5,8 @@ import { z } from 'zod'
 import { existsSync, mkdirSync } from 'node:fs'
 import { agentIDs, agentList, inspectAgent, agentChat } from './chat-agents.js'
 import { listModels, testModel } from './model.js'
-import { clearModels, publicModels, saveModels } from './model-settings.js'
+import { mediaSettings } from './media.js'
+import { clearModels, publicModels, saveModels, validModel } from './model-settings.js'
 import { need, UserError } from './errors.js'
 import { executable, openThread, sidecarReady } from './desktop.js'
 import { sidecarProjects, configureSidecar } from './desktop-settings.js'
@@ -50,6 +51,7 @@ export function createController({ db, config, jobs, wx, watches, routines, goal
   const clean = ({ via, ...task }) => ({ ...task, wx: via?.startsWith('wx:') || false })
   const preferences = () => ({
     name: db.pref('displayName') || '',
+    media: mediaSettings(db, config),
     web: db.pref('tool.web') !== false,
     mac: db.pref('tool.mac') !== false,
     terminal: db.pref('tool.terminal') !== false,
@@ -181,6 +183,7 @@ export function createController({ db, config, jobs, wx, watches, routines, goal
         ...scope,
         text: z.string().max(12000).default(''),
         image,
+        attachment: z.object({ name: text.max(255), base64: z.string().min(1).max(11200000) }).optional(),
         at: at.optional(),
         mode: z
           .enum(['auto', 'moment', 'document', 'codex', 'agy', 'plugin', 'browser', 'recap'])
@@ -190,7 +193,14 @@ export function createController({ db, config, jobs, wx, watches, routines, goal
         polish: bool.optional(),
         range: z.object({ from: at, to: at }).optional(),
       }),
-      (p) => harness.submit({ ...p, image: p.image ? Buffer.from(p.image, 'base64') : undefined }),
+      (p) =>
+        harness.submit({
+          ...p,
+          image: p.image ? Buffer.from(p.image, 'base64') : undefined,
+          attachment: p.attachment
+            ? { name: p.attachment.name, bytes: Buffer.from(p.attachment.base64, 'base64') }
+            : undefined,
+        }),
     ],
     stop: [
       z.object(scope),
@@ -292,6 +302,13 @@ export function createController({ db, config, jobs, wx, watches, routines, goal
         return yes
       },
     ],
+    mediaSettings: [
+      z.object({ mode: z.enum(['ask', 'always', 'device']), visionModel: z.string().max(256).default('') }),
+      (p) => {
+        need(!p.visionModel || validModel(p.visionModel), '请填写有效的视觉模型名称。')
+        return mediaSettings(db, config, p)
+      },
+    ],
     tool: [
       z.object({ key: z.enum(['web', 'mac', 'terminal']), enabled: bool }),
       (p) => {
@@ -331,6 +348,7 @@ export function createController({ db, config, jobs, wx, watches, routines, goal
           ),
           '记忆不存在',
         )
+        if (item.photo) item.mediaText = db.mediaText(id)
         if (item.category === 'inference')
           item.evidence = db.all(
             'SELECT m.id,m.at,m.body FROM observations o JOIN memories m ON o.moment=m.id WHERE o.inference=? ORDER BY m.at DESC LIMIT 8',
@@ -340,7 +358,16 @@ export function createController({ db, config, jobs, wx, watches, routines, goal
       },
     ],
     memory: [
-      z.union([z.object(change), z.object({ id: pos, body: text, kind: kind.or(z.literal('learned')), at })]),
+      z.union([
+        z.object(change),
+        z.object({
+          id: pos,
+          body: text,
+          kind: kind.or(z.literal('learned')),
+          at,
+          clearMedia: bool.optional(),
+        }),
+      ]),
       (p) => {
         if (p.delete) db.forget(p.id)
         else db.editMemory(p.id, p)

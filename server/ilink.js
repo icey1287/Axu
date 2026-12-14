@@ -57,13 +57,13 @@ export function decodeImage(img, buf) {
   if (!aes) return buf
   const key =
     aes.length === 32 && /^[a-f0-9]{32}$/i.test(aes.toString()) ? Buffer.from(aes.toString(), 'hex') : aes
-  need(key.length === 16, '图片密钥无效')
+  need(key.length === 16, '附件密钥无效')
   const cipher = createDecipheriv('aes-128-ecb', key, null)
   return Buffer.concat([cipher.update(buf), cipher.final()])
 }
-export async function readImage(img, signal) {
+export async function readMedia(img, signal) {
   const media = img.media
-  need(media?.encrypt_query_param || media?.full_url, '微信图片缺少下载信息')
+  need(media?.encrypt_query_param || media?.full_url, '微信附件缺少下载信息')
   const url =
     media.full_url ||
     'https://novac2c.cdn.weixin.qq.com/c2c/download?encrypted_query_param=' +
@@ -73,16 +73,17 @@ export async function readImage(img, signal) {
     redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
   })
-  need(response.ok, '无法获取微信图片')
+  need(response.ok, '无法获取微信附件')
   const chunks = []
   let bytes = 0
   for await (const part of response.body) {
     bytes += part.length
-    need(bytes <= 8 * 1024 * 1024 + 16, '微信图片上限为 8 MB')
+    need(bytes <= 8 * 1024 * 1024 + 16, '微信附件上限为 8 MB')
     chunks.push(part)
   }
   return decodeImage(img, Buffer.concat(chunks))
 }
+export const readImage = readMedia
 export function outbound(user, context, text, id) {
   return {
     msg: {

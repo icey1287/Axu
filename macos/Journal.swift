@@ -12,6 +12,7 @@ struct NoteForm: View {
     @State private var space: Int
     @State private var saving = false
     @State private var detail: MemoryDetail?
+    @State private var clearMedia = false
     init(state: Snapshot, memory: Memory?, category: Category, trip: Bool) {
         self.state = state
         self.memory = memory
@@ -46,8 +47,20 @@ struct NoteForm: View {
                 }
             }
             MultiInput(text: $bodyText, hint: kind == .moment ? "候船厅有架钢琴，琴凳有点矮…" : "写点什么…")
-            if let thumb = memory?.photo {
+            if let memory, let thumb = memory.photo {
                 LocalPhoto(id: thumb).frame(maxHeight: 85).clipShape(RoundedRectangle(cornerRadius: 9))
+                    .task(id: memory.id) {
+                        detail = try? await ws.link.call("readMemory", ["id": memory.id], as: MemoryDetail.self)
+                    }
+                if let text = detail?.mediaText, !text.isEmpty {
+                    DisclosureGroup("照片的识别结果") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(text).captioned().textSelection(.enabled).fixedSize(
+                                horizontal: false, vertical: true)
+                            Toggle("保存时清除识别结果，保留照片和配文", isOn: $clearMedia).toggleStyle(.checkbox)
+                        }.padding(.top, 6)
+                    }.font(.system(size: 13)).tint(Color.burnt)
+                }
             } else if let image, let img = NSImage(data: image) {
                 HStack {
                     Image(nsImage: img).resizable().scaledToFit().frame(maxHeight: 85).clipShape(
@@ -93,7 +106,8 @@ struct NoteForm: View {
             defer { saving = false }
             if let m = memory {
                 try await ws.link.act(
-                    "memory", ["id": m.id, "kind": kind.rawValue, "body": bodyText, "at": when.ms])
+                    "memory",
+                    ["id": m.id, "kind": kind.rawValue, "body": bodyText, "at": when.ms, "clearMedia": clearMedia])
                 try await ws.sync()
                 ws.present(nil)
                 ws.toast("记忆已更新")

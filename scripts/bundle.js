@@ -16,7 +16,12 @@ export function bundle(target, temp) {
     JSON.stringify({ name: 'axu-core', type: 'module', private: true }),
   )
   for (const file of ['LICENSE', 'plugins', 'bridge', 'server/schema.sql', 'docs/plugin-sdk.md']) cp(file)
-  const external = ['playwright-core', '@jitl/quickjs-wasmfile-release-asyncify', '@jitl/quickjs-ffi-types']
+  const external = [
+    'silk-wasm',
+    'playwright-core',
+    '@jitl/quickjs-wasmfile-release-asyncify',
+    '@jitl/quickjs-ffi-types',
+  ]
   for (const name of external) {
     const path = 'node_modules/' + name
     cp(

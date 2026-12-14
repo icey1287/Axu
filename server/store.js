@@ -48,9 +48,29 @@ export function openStore(home, changed = () => {}) {
   }
   db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'))
 
+  function mediaText(id, forModel = false) {
+    const entry = get('SELECT kind,content,labels,interpretation,backend FROM media WHERE memory=?', id)
+    if (!entry || (forModel && (entry.backend === 'device' || pref('media.mode') === 'device'))) return ''
+    return [
+      entry.content &&
+        (entry.kind === 'image' ? '本机识别文字' : entry.kind === 'audio' ? '语音转写' : '文档摘录') +
+          ' · ' +
+          entry.content.slice(0, 800),
+      entry.labels && '本机分类，待核实 · ' + entry.labels,
+      entry.interpretation && '模型解读，可能出错 · ' + entry.interpretation.slice(0, 480),
+    ]
+      .filter(Boolean)
+      .join('\n')
+  }
+  function reindexMedia(id) {
+    const row = get('SELECT body FROM memories WHERE id=?', id)
+    if (!row) return
+    run('DELETE FROM vectors WHERE memory=?', id)
+    index(id, row.body)
+  }
   function index(id, text) {
     run('DELETE FROM words WHERE rowid=?', id)
-    run('INSERT INTO words(rowid,tokens) VALUES(?,?)', id, terms(text).join(' '))
+    run('INSERT INTO words(rowid,tokens) VALUES(?,?)', id, terms(text + ' ' + mediaText(id)).join(' '))
   }
   const space = (id) => need(get('SELECT * FROM spaces WHERE id=?', id), '工作区不存在', 404)
   const spaces = () => all('SELECT * FROM spaces ORDER BY id')
@@ -305,8 +325,12 @@ export function openStore(home, changed = () => {}) {
         }
       }
       run('UPDATE memories SET body=?,kind=?,at=? WHERE id=?', body.trim(), kind, at, id)
+      if (patch.clearMedia && old.photo) {
+        run('DELETE FROM media WHERE memory=?', id)
+        run('DELETE FROM vectors WHERE memory=?', id)
+      }
       index(id, body)
-      if (old.source && old.kind !== 'learned')
+      if (old.source && old.kind !== 'learned' && !old.photo)
         run('UPDATE messages SET body=? WHERE id=?', body.trim(), old.source)
     })
   }
@@ -385,7 +409,7 @@ export function openStore(home, changed = () => {}) {
     )
     return [...new Map(now.map((x) => [x.id, x])).values()]
   }
-  function photo(buf) {
+  function imageType(buf) {
     const mime =
       buf[0] === 255 && buf[1] === 216
         ? 'image/jpeg'
@@ -395,6 +419,10 @@ export function openStore(home, changed = () => {}) {
             ? 'image/webp'
             : null
     need(mime && buf.length <= 8 * 1024 * 1024, '请选择 8 MB 以内的 JPG、PNG 或 WebP 照片')
+    return mime
+  }
+  function photo(buf) {
+    const mime = imageType(buf)
     return run('INSERT INTO photos(mime,data) VALUES(?,?)', mime, buf).lastInsertRowid
   }
   function doc(s, title, body, kind = 'markdown', refs = []) {
@@ -433,6 +461,9 @@ export function openStore(home, changed = () => {}) {
     say,
     history,
     remember,
+    mediaText,
+    reindexMedia,
+    imageType,
     learn,
     infer,
     learning,

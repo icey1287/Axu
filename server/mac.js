@@ -92,7 +92,7 @@ function systemCall(program, args, signal, input) {
 
 // The file descriptor is opened by Axu. Decoders get only a bounded byte
 // stream on stdin, never a path, a shell expression or a user profile.
-async function extract(file, bytes, config, signal) {
+export async function extract(file, bytes, config, signal) {
   const ext = extname(file).toLowerCase()
   if (ext === '.pdf') {
     need(config.reader, '请在 Mac 的阿序应用里读取 PDF。')

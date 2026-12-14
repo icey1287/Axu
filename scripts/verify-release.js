@@ -54,6 +54,7 @@ for (const entry of readdirSync(app, { recursive: true, withFileTypes: true })) 
   assert(!buffer.includes(homedir() + '/'), 'User path in ' + name)
   assert(!/sk-[a-f0-9]{28,}/i.test(buffer.toString('latin1')), 'Potential key in ' + name)
 }
+assert(existsSync(join(core, 'node_modules/silk-wasm/lib/silk.wasm')), '未打包微信语音解码器')
 const thirdParty = readFileSync(join(core, 'THIRD_PARTY.txt'), 'utf8')
 for (const dep of [
   '@ai-sdk/openai-compatible',
@@ -62,6 +63,7 @@ for (const dep of [
   'playwright-core',
   'htmlparser2',
   'p-limit',
+  'silk-wasm',
 ])
   assert(thirdParty.includes(dep))
 assert(

@@ -263,3 +263,15 @@ test('同一文件查询跨 App Server 和 ACP，微信和 Mac 都能在无密�
   assert.equal(state.jobs.length, 0)
   assert.equal(state.system.hasKey, false)
 })
+
+test('ACP 仅在声明支持图片的会话提交图片块，拒绝时绝不对其他后端重发', async (t) => {
+  const image = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')
+  for (const behavior of ['vision', 'normal']) {
+    const { call } = app(t, behavior)
+    await use(call, 'dsh')
+    const r = await call('chat', { space: 1, text: '图里有什么？', image })
+    if (behavior === 'vision') assert.match(r.body, /^后台图里有什么/)
+    else assert.match(r.body, /没有提供读图能力|读到画面/)
+    assert.equal((await call('state')).jobs.length, 0)
+  }
+})

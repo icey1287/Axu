@@ -8,7 +8,7 @@
 
 ## 这版选择
 
-阿序常驻 Mac 菜单栏，也可以接入微信。借鉴 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的插件化设计，记账、练琴这类日常需求各自做成小工具。阿序的插件使用[自己的接口](plugin-sdk.md)和 QuickJS 沙箱，不能直接导入 DSH 插件包。
+阿序常驻 Mac 菜单栏，也可以接入微信。借鉴 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的插件化设计，记账、练琴这类日常需求各自做成小工具。阿序的插件使用[自己的接口](plugin-sdk.md)。对话插件在 QuickJS 沙箱中运行。需要安装依赖的 Python 和 Node 工具可以适配为[独立插件](file-plugins.md)，按版本分开安装。
 
 比如，你在旅行工作区说「帮我做个旅费插件」。确认后，Codex Desktop 会留下开发记录，阿序在本机试跑插件。等你启用它，才开始往这个工作区的账本里记账。后来想加上按天统计，也可以接着说。新版启用前，原来的账本照常工作。
 
@@ -17,6 +17,20 @@
 「讲义里说要带什么？」有时要先查下载目录，找到讲义，再提取 PDF 文字。参考 [DeepSeek Harness 的工具注册方式](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/core/tools) 和 [Pi 的执行循环](https://github.com/earendil-works/pi/blob/main/packages/agent/src/agent-loop.ts)，阿序按这一轮允许使用的范围提供工具，执行后把结果或出错原因交给模型，再决定下一步。
 
 多步调用复用 [AI SDK](https://github.com/vercel/ai) 的 `ToolLoopAgent`。兼容接口使用原生工具调用，文字后端通过一个适配器提出结构化请求。两条路径共用[工具定义](../server/assistant-tools.js)和参数检查。微信与 Mac 保存最终回复和实际来源，文件序号取自同一入口刚刚展示的列表。打开应用或在访达中定位，由用户的明确请求触发。
+
+### 查资料时，哪些话可以带上
+
+[DeepSeek Harness 的执行循环](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/agent-loop/src/agent.ts)把执行、重试和中止放在同一条路径上。阿序沿用已有的 AI SDK 和 ACP 通信层，自己保留[执行记录](../server/execution.js)。例如读过本地简历后，可以继续查用户指定的招聘页。搜索词和网址要单独检查，文件的原文不能直接拼进搜索词。写完表格后再读回结果。工具调用成功与用户要求已完成是两件需要分别核对的事。
+
+[后台任务](../server/goals.js)每次从原工作区启动同一套对话工具。SQLite 保留每次运行、已检查的来源和写入回执。进程重启时根据这些记录决定从哪里接着做。一个工作区的未完成确认不会被另一条任务消费。
+
+### 哪些话值得记住
+
+[Mem0 的提取提示](https://github.com/mem0ai/mem0/blob/main/mem0/configs/prompts.py)强调分清说话人，[LangMem 的提取流程](https://github.com/langchain-ai/langmem/blob/main/src/langmem/knowledge/extraction.py)把新信息与已有记录一起比对。阿序在本地筛选原话，必要时让当前模型选择候选句。写入、去重和纠正都在本机完成，无需另开一个记忆服务。结合全文检索和 macOS 的句向量，既能按原词找记录，也能用相关话题唤起偏好。根据多次经历推测的习惯单列出处。
+
+### 图片和语音怎样进来
+
+阿序复用 [ACP 的能力协商](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/acp/acp/README.md)、Codex App Server 和兼容 API 各自的图片输入。Mac 上用 Vision 识字，PDFKit 读取文档，Speech 做离线听写。微信附件按 [iLink 协议](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md)下载和解密。遇到未附转写的 SILK 语音时，按需载入[微信插件也在用的 silk-wasm](https://github.com/Tencent/openclaw-weixin/blob/main/package.json)。
 
 ## 同一个账号，两种会话
 
@@ -55,4 +69,4 @@
 - **微信消息。** [腾讯 iLink 客户端协议](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md)描述了扫码、长轮询游标和回复时的 `context_token`。出站长轮询不需要自建公网接收端。文档没有保证缺少有效上下文时仍可主动送达。任务完成和消息送达应分别记录。
 - **桌面历史。** [codex-bridge](https://github.com/sssn-tech/codex-bridge) 展示了将任务放入桌面会话的方式。阿序用线程、请求标识及历史偏移量匹配回执，不改桌面应用的数据库。[Antigravity Sidecar](https://antigravity.google/docs/sidecars/) 只负责桌面交接，接单后在原应用查看执行结果。
 - **Mac 常驻。** 阿序通过 [SMAppService](https://developer.apple.com/documentation/servicemanagement/smappservice) 提供可选登录项。[显示器关闭与电脑睡眠是不同的设置](https://support.apple.com/zh-cn/guide/mac-help/mchle41a6ccd/mac)。要持续接收任务，Mac 需要保持唤醒、联网且用户已登录。
-- **本机存储与远程推理。** 使用外部模型时，发给模型的消息和检索片段会离开 Mac。建议在调用前限定范围，默认不把原始照片、无关项目历史或凭据发送给模型。
+- **本机存储与远程推理。** 使用外部模型时，发给模型的消息和检索片段会离开 Mac。在「图片与语音」里决定何时把原图交给所选服务。每次只按当前工作区和上下文范围取用资料。

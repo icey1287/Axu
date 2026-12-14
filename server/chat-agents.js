@@ -106,7 +106,7 @@ function run(c, id, options = {}) {
   return request.finally(() => scope.calls.delete(request))
 }
 
-async function exchange(c, id, { text, signal: parent, onText, model } = {}) {
+async function exchange(c, id, { text, image, signal: parent, onText, model } = {}) {
   const adapter = need(agents[id], '请选择支持的 Agent')
   const file = need(binary(c, id), '未找到 ' + adapter.name + '，请先安装对应命令行工具')
   const signal = AbortSignal.any([
@@ -160,7 +160,7 @@ async function exchange(c, id, { text, signal: parent, onText, model } = {}) {
   })
   try {
     const result = await Promise.race([
-      adapter.run({ child, cwd, signal, text, model, onText, failure }),
+      adapter.run({ child, cwd, signal, text, image, model, onText, failure }),
       aborted,
       closed.then(() => {
         throw failure()
@@ -197,10 +197,11 @@ export async function inspectAgent(c, id) {
     }
   }
 }
-export function agentChat(c, system, input, { history = [], onText, signal } = {}) {
+export function agentChat(c, system, input, { history = [], onText, signal, image } = {}) {
   return run(c, c.backend, {
     text: JSON.stringify({ system, history, input }),
     model: c.agentModel,
+    image,
     onText,
     signal,
   })

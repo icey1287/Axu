@@ -54,6 +54,10 @@ npm run test:mac
 
 | 命令 | 行为 |
 | --- | --- |
+| `node scripts/check-memory.js --switch` | 使用合成对话验证跨话题记忆、后端切换与更正，需要配置对话后端并登录 Codex |
+| `node scripts/check-execution.js --codex` | 用临时文件和模拟页面验证跨来源查询与表格回读。加 `--attachment` 从附件开始，加 `--goals` 模拟三个工作日 |
+| `node scripts/check-media.js --codex` | 先运行 `npm run test:mac`。用测试窗口截图验证识字、看图、追问和检索。省略 `--codex` 只做本机检查 |
+| `node scripts/check-dependencies.js` | 从 npm 和 PyPI 安装小型示例依赖，验证隔离安装、试跑、启用、完整性检查和卸载 |
 | `npm run check:models` | 对配置的对话模型和意图模型发最短测试请求 |
 | `npm run check:chat` | 使用现有 Codex 登录和临时数据库发送一条固定短句，验证首次设置、流式回答与无桌面任务。会使用 Codex 额度 |
 | `npm run check:context` | 临时库中使用合成记录，检查偏好、文档工具与回忆册 |

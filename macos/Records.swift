@@ -125,7 +125,7 @@ struct MemoryDetail: Decodable {
         let body: String
         let at: Double
     }
-    let sourceText, category: String?
+    let sourceText, category, mediaText: String?
     let evidence: [Evidence]?
 }
 struct Document: Decodable, Identifiable {
@@ -272,7 +272,19 @@ struct AgentInfo: Decodable, Identifiable {
 }
 struct AgentList: Decodable { let agents: [AgentInfo] }
 struct ModelList: Decodable { let models: [String] }
+struct MediaOptions: Decodable {
+    let mode, visionModel: String
+    let selectable: Bool
+    var label: String {
+        switch mode {
+        case "device": return "仅本机识别"
+        case "always": return "自动看图"
+        default: return "提问时看图"
+        }
+    }
+}
 struct AppInfo: Decodable {
+    let media: MediaOptions
     let name, model, base, router, routerModel, routerBase, data, pluginPath, cwd: String
     let backend, agentModel, codeAgent, browserAgent: String
     let providers: [Provider]
@@ -404,13 +416,22 @@ enum Mode: String, CaseIterable, Identifiable {
         }
     }
 }
+struct DraftAttachment {
+    let name: String
+    let bytes: Data
+    var audio: Bool {
+        ["m4a", "mp3", "aiff", "aif", "wav", "flac", "aac", "caf", "silk"].contains(
+            (name as NSString).pathExtension.lowercased())
+    }
+}
 struct Draft {
     var text = ""
     var mode = Mode.auto
     var picture: Data?
+    var attachment: DraftAttachment?
 }
 enum Panel {
-    case space, search, history, settings, tools, project, wechat, help, executors
+    case space, search, history, settings, media, tools, project, wechat, help, executors
     case models(Bool)
     case memory(Memory?, Category, Bool)
     case recap

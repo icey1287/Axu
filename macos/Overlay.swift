@@ -14,6 +14,7 @@ struct Overlay: View {
         case .models(let first):
             return (first ? "你好，我是阿序" : "对话模型", "sparkles", "", 612)
         case .executors: return ("桌面任务", "desktopcomputer", "当前工作区 · " + state.space.name, 530)
+        case .media: return ("图片与语音", "photo.on.rectangle", "微信和 Mac 共用这些设置。", 525)
         case .tools: return ("系统工具", "switch.2", "微信和 Mac 共用这些设置，改动立即生效。", 560)
         case .settings: return ("设置", "slider.horizontal.3", "", 560)
         case .project: return ("项目目录", "folder", "当前工作区 · " + state.space.name, 520)
@@ -98,6 +99,7 @@ struct Overlay: View {
         case .history, .search: SearchForm(state: state)
         case .models(let first): ModelForm(info: state.system, welcome: first)
         case .executors: ExecutorsForm(state: state)
+        case .media: MediaSettings(info: state.system)
         case .tools: SystemTools(info: state.system, examples: true)
         case .settings: SettingsForm(state: state)
         case .project: ProjectForm(state: state)

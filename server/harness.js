@@ -1,3 +1,4 @@
+import { createMedia, recentMedia, mediaCaption } from './media.js'
 import { scheduleLabel } from './schedule.js'
 import { observe, memoryRequest } from './learning.js'
 import { computerActions } from './computer-actions.js'
@@ -20,6 +21,7 @@ const guide = [
   '「有哪些插件？」「帮我做一个旅行记账插件」',
   '「每天晚上九点告诉我这周练了多久」「看看我的订阅」「暂停练琴提醒」',
   '「杭州明天要带伞吗？」「看一下我的电脑配置」「下载里最近有哪些文件？」「总结第二个」',
+  '也可以发照片、文档或录音，再问「最后一行写了什么」「帮我总结一下」。',
   '「看看练琴软件里上周的练习时间」「把统计结果存进文稿」',
   '「让 Codex 写一个节拍器」「打开浏览器查一下实习岗位」「看看任务进度」',
   '等我问要不要开始时，说「好」或「算了」就行。微信里说「停止生成」可以打断回复。',
@@ -130,6 +132,8 @@ export function createHarness({
   watches,
   browse,
   model,
+  scan,
+  transcribe,
   plugins,
   routines,
   goals,
@@ -140,6 +144,7 @@ export function createHarness({
   trash,
   sendExternal,
 }) {
+  const media = createMedia({ db, model, scan, transcribe })
   const actions = computerActions({ db, trash, sendExternal })
   // Serialize only within a thread. Other spaces and long jobs remain responsive.
   const lanes = new Map()
@@ -149,6 +154,7 @@ export function createHarness({
     thread,
     text = '',
     image,
+    attachment,
     via = 'mac',
     mode = 'auto',
     at,
@@ -159,16 +165,21 @@ export function createHarness({
     signal: parent,
   }) {
     text = text.trim()
-    need(text || image, '请先输入内容')
+    if (!text && attachment?.voiceMessage && via.startsWith('wx:')) {
+      text = await media.dictate(attachment, config, parent)
+      attachment = undefined
+    }
+    need(!image || !attachment, '请一次发一份附件。')
+    need(text || image || attachment, '请先输入内容')
     need(text.length <= 12000, '消息太长，请分段发送')
-    const target = route(db, space, thread, text, via, mode === 'auto')
+    const target = route(db, space, thread, text, via, mode === 'auto' && !image && !attachment)
     const { s } = target
     if (target.answer && !image) {
       takeQuestion(db, s, via)
       return { space: s.id, thread: s.thread, ...local(target.answer), control: true }
     }
     const key = s.id + '.' + s.thread
-    const input = target.text || (image ? '一张照片' : '')
+    const input = target.text || (image ? '一张照片' : attachment ? '附件 · ' + attachment.name : '')
     // A settings change during classification must never redirect a pending prompt.
     const snapshot = { ...config }
     const previous = lanes.get(key) || Promise.resolve()
@@ -191,6 +202,7 @@ export function createHarness({
             s,
             text: input,
             image,
+            attachment,
             at,
             range,
             via,
@@ -217,6 +229,7 @@ export function createHarness({
     s,
     text,
     image,
+    attachment,
     via,
     mode,
     at,
@@ -236,6 +249,15 @@ export function createHarness({
     const literal = mode === 'auto' && level === 'single' && !text.startsWith('/')
     const parsed =
       control || (mode === 'auto' && !literal ? naturalAction(text, now()) || parseInput(text) : {})
+    const prior =
+      !image &&
+      !attachment &&
+      mode === 'auto' &&
+      (!parsed.op || parsed.op === 'document') &&
+      !parsed.kind &&
+      recentMedia(db, s, via, level, text)
+    const withMedia = !!(image || attachment || prior)
+    let memory
     const save = (kind, body) => {
       const memory = db.remember(s, body, kind, photo, { at, source })
       if (kind === 'moment' && level === 'space') db.infer(s, memory)
@@ -248,13 +270,23 @@ export function createHarness({
     }
     let result
     db.atomic(() => {
-      if (image) photo = db.photo(image)
-      source = db.say(s, 'user', text, photo, {
-        via: via === 'mac' ? 'mac' : 'wechat',
-        level,
-        local: !!(parsed.kind || parsed.op || image || mode !== 'auto'),
-      })
-      if (image || parsed.kind || mode === 'moment')
+      if (image && level !== 'single') photo = db.photo(image)
+      source = db.say(
+        s,
+        'user',
+        attachment && !text.startsWith('附件 · ') ? '附件 · ' + attachment.name + '\n' + text : text,
+        photo,
+        {
+          via: via === 'mac' ? 'mac' : 'wechat',
+          level,
+          local: !!(parsed.kind || parsed.op || withMedia || mode !== 'auto'),
+        },
+      )
+      if (image && level === 'space') {
+        const kind = parsed.kind || recordKind || 'moment'
+        const saved = save(kind, parsed.kind ? parsed.body : mode === 'moment' ? text : mediaCaption(text))
+        memory = saved.meta.memory
+      } else if (!withMedia && (parsed.kind || mode === 'moment'))
         result = save(
           parsed.kind || (mode === 'moment' ? recordKind : undefined) || 'moment',
           parsed.kind ? parsed.body : text,
@@ -273,9 +305,38 @@ export function createHarness({
                 preview(s.id + '.' + s.thread, partial)
               }
         const args = { db, s, text, before: source, config, signal, model, range, level, onText }
-        assistant = createAssistant({ ...args, via, browse, plugins, jobs, launch, actions })
+        const makeAssistant = (material) =>
+          createAssistant({ ...args, via, browse, plugins, jobs, launch, actions, material })
+        if (withMedia) {
+          const runTask =
+            level === 'single'
+              ? undefined
+              : async (material) => {
+                  assistant = makeAssistant(material)
+                  return converse({ ...args, assistant, material })
+                }
+          result = await media.answer({
+            ...args,
+            source,
+            via,
+            photo,
+            memory,
+            prior,
+            image,
+            attachment,
+            runTask,
+            text:
+              control?.op === '单问'
+                ? control.body
+                : attachment && text === '附件 · ' + attachment.name
+                  ? ''
+                  : text,
+            onlySave: !!parsed.kind || mode === 'moment',
+          })
+        }
+        if (!result) assistant = makeAssistant()
         if (level !== 'single') args.assistant = assistant
-        if (!control && !literal && mode === 'auto')
+        if (!result && !control && !literal && mode === 'auto')
           result = memoryRequest({ ...args, question }) || (await assistant.answer(question))
         if (!result && !control && !literal && mode === 'auto')
           result = taskReply({ db, s, via, jobs, text, question })

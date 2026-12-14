@@ -104,7 +104,7 @@ export function execution({ scope, signal, task }) {
 
   const privateTerms = () => protectedText.join('\n')
   function missing(final = true) {
-    if (!scope.mixed && !task && !scope.sources?.size) return []
+    if (!scope.provided && !scope.mixed && !task && !scope.sources?.size) return []
     const needs = []
     if (scope.read && !completed.has('local')) needs.push('读取用户指定的本地内容')
     if (scope.sources?.size) needs.push('查阅余下的 ' + scope.sources.size + ' 个指定链接')

@@ -145,6 +145,8 @@ struct SettingsForm: View {
                     ws.present(.models(false))
                 }
                 Rule()
+                link("photo.on.rectangle", "图片与语音", info.media.label) { ws.present(.media) }
+                Rule()
                 link("desktopcomputer", "桌面任务", "开发与浏览器") { ws.present(.executors) }
                 Rule()
                 link("switch.2", "系统工具", toolStatus(info)) { ws.present(.tools) }
@@ -152,7 +154,8 @@ struct SettingsForm: View {
             DisclosureGroup("本机数据与模型", isExpanded: $showDetails) {
                 VStack(alignment: .leading, spacing: 8) {
                     if info.modelReady {
-                        Text("阿序会把当前消息和你选择的上下文发给 \(info.service)。查找和分析文件时，可能会发送文件名和相关文字。原始照片、音频不会发给对话模型。")
+                        Text(
+                            "阿序会把当前消息和你选择的上下文发给 \(info.service)。查找和分析文件时，可能会发送文件名和相关文字。原图按「图片与语音」的设置处理。语音只发送转写文字。")
                     } else {
                         Text("尚未启用对话模型。你可以在本机记事、查找、使用离线插件、制作回忆册。")
                     }
