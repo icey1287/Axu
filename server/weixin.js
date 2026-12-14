@@ -167,7 +167,8 @@ export function createWeixin({ db, config, submit, api = request, photo = readIm
         chars.splice(0, 1350).join(''),
         Date.now(),
       )
-    void flush()
+    // Notify can be called inside a transaction. Only send committed rows.
+    queueMicrotask(() => void flush())
   }
   async function flush() {
     if (flushing || !account?.context || !live || live.signal.aborted) return

@@ -1,3 +1,4 @@
+import { changesSchema } from './goal-turn.js'
 import { execution, turnScope, csv, tableSchema } from './execution.js'
 import { basename } from 'node:path'
 import { z } from 'zod'
@@ -119,8 +120,9 @@ export function createAssistant(options) {
   const words = userWords(text)
   const urls = urlsIn(text)
   const supplied = urls.filter(Boolean)
+  if (scope.online && (task || scope.mixed)) scope.sources = new Set(supplied)
   const recipients = deliveryTargets(text, supplied)
-  const delivery = recipients.length > 0
+  const delivery = !task && recipients.length > 0
   if (delivery) request.active = true
   const followWeb =
     previous?.links?.length &&
@@ -262,6 +264,12 @@ export function createAssistant(options) {
   function registry({ memory, privateParts, document = false }) {
     const tools = {}
     const add = (name, label, description, shape, execute) => {
+      if (
+        task &&
+        (['sendMessage', 'editFile', 'deleteFile'].includes(name) ||
+          (!scope.write && ['writeFile', 'copyFile', 'saveTable', 'saveDocument'].includes(name)))
+      )
+        return
       const inputSchema = z.object(shape).strict()
       tools[name] = {
         description,
@@ -334,6 +342,16 @@ export function createAssistant(options) {
         },
       }
     }
+    if (task) {
+      privateParts += '\n' + task.privateParts
+      add(
+        'trackChanges',
+        '对照上次结果',
+        '提交本轮有意义的全部条目。items 为包含 key 与 value 两个字符串的对象数组。按稳定标识和内容给出增减变化。',
+        changesSchema,
+        ({ items }) => task.track(items),
+      )
+    }
     if (memory && !request.web)
       add(
         'searchLocal',
@@ -366,9 +384,11 @@ export function createAssistant(options) {
           }
         }
         externalSource = true
-        const page = await browse.fetchPage({ body, search, signal: abort, render })
+        const read = () => browse.fetchPage({ body, search, signal: abort, render })
+        const page = task ? await task.publicPage([body, search, render], read) : await read()
         abort?.throwIfAborted()
         need(enabled('web'), webOff)
+        if (!search) scope.sources?.delete(body)
         const candidates = sources(page)
         for (const link of candidates) allowedLinks.add(link.url)
         if (search) {
@@ -627,7 +647,7 @@ export function createAssistant(options) {
     ]
     if (scope.mixed)
       lines.push(
-        '用户要求组合使用工具。只在用户指定时读取本机资料，查找公开来源时按需联网，需要时更换关键词、打开多个原文或使用浏览器加载。只用任务中的公开主题检索，绝不能把用户原文、姓名、文件路径、凭据或隐私作为联网参数。比较和筛选在工具结果到齐后完成。保存表格用 saveTable，保存作品用 saveDocument，拿到真实回执再报告完成。没有成功就说明缺什么。',
+        '用户要求组合使用工具。先逐一读取用户给出的各个公开网址。只在用户指定时读取本机资料，查找公开来源时按需联网，需要时更换关键词、打开多个原文或使用浏览器加载。只用任务中的公开主题检索，绝不能把用户原文、姓名、文件路径、凭据或隐私作为联网参数。比较和筛选在工具结果到齐后完成。保存表格用 saveTable，保存作品用 saveDocument，拿到真实回执再报告完成。没有成功就说明缺什么。',
       )
     if (task) lines.push(task.instructions)
     if (request.web)

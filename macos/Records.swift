@@ -169,9 +169,32 @@ struct Schedule: Decodable, Identifiable {
     let clock: String
     let wx: Bool
     let slug, input, url, prompt, result, state, lastDay: String?
-    let checked: Double?
-    var type: String { slug == nil ? "watch" : "plugin" }
+    let checked, due, retry: Double?
+    let cadence, progress: String?
+    var type: String { cadence != nil ? "goal" : slug == nil ? "watch" : "plugin" }
+    var timing: String {
+        if let cadence, cadence.hasPrefix("interval") { return "每 \(cadence.dropFirst(8)) 分钟" }
+        if cadence == "once", let due { return due.date.label("M 月 d 日 HH:mm") }
+        return (Schedule.frequencies.first { $0.0 == cadence }?.1 ?? "每天") + " " + clock
+    }
+    static let frequencies = [
+        ("daily", "每天"), ("weekdays", "工作日"), ("week1", "每周一"), ("week2", "每周二"), ("week3", "每周三"),
+        ("week4", "每周四"), ("week5", "每周五"), ("week6", "每周六"), ("week0", "每周日"), ("once", "仅一次"),
+    ]
     var key: String { type + String(id) }
+}
+struct GoalRun: Decodable, Identifiable {
+    let id, attempts: Int
+    let status: String
+    let started: Double
+    let result: String?
+    let steps: [ToolStep]
+    var label: String {
+        [
+            "done": "已完成", "failed": "未成功", "running": "执行中", "paused": "已暂停", "unchanged": "无变化",
+            "interrupted": "等待恢复", "retry": "等待重试", "attention": "需要检查", "cancelled": "已取消",
+        ][status] ?? "待执行"
+    }
 }
 struct Example: Codable { let input, contains: String }
 struct PluginPhrase: Codable { let say, input: String }
@@ -306,7 +329,7 @@ struct Snapshot: Decodable {
     let memories: [Memory]
     let docs: [Document]
     let artifacts: [Artifact]
-    let watches, routines: [Schedule]
+    let watches, routines, goals: [Schedule]
     let plugins: [ExtensionInfo]
     let system: AppInfo
     var enabled: [ExtensionInfo] { plugins.filter { $0.enabled && $0.installed?.api == 1 } }
@@ -391,6 +414,7 @@ enum Panel {
     case plugin(String)
     case build(String?, String)
     case subscription(Bool)
+    case editSchedule(Schedule)
     case reader(Int)
     case editor(Document?, String, Bool)
     case context(Metadata)

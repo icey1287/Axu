@@ -464,14 +464,14 @@ struct AutomationPage: View {
     @EnvironmentObject private var ws: Workspace
     let state: Snapshot
     @State private var running = Set<String>()
-    var items: [Schedule] { (state.watches + state.routines).sorted { $0.clock < $1.clock } }
+    var items: [Schedule] { (state.goals + state.watches + state.routines).sorted { $0.clock < $1.clock } }
     var body: some View {
-        PageLayout("自动化", "每天按 Mac 本地时间执行。如果错过，当天唤醒后会补跑。") {
+        PageLayout("自动化", "按 Mac 本地时间运行，唤醒后自动补跑。结果送回原对话。") {
             Push("新建自动化", icon: "plus", primary: true) { ws.present(.subscription(false)) }
         } content: {
             if items.isEmpty {
                 Rule()
-                EmptyState("每天，帮你看一眼", "可以关注公开网页的变化，或让已启用的插件每天运行。", art: 1) {
+                EmptyState("每天，帮你看一眼", "交代一个长期任务、关注网页变化，或让插件按时运行。", art: 1) {
                     Push("定时运行插件", icon: "clock") { ws.present(.subscription(true)) }
                 }
             } else {
@@ -490,18 +490,27 @@ struct AutomationPage: View {
     }
     private func card(_ item: Schedule) -> some View {
         let p = state.plugins.first(where: { $0.slug == item.slug })
-        let unavailable = item.slug == nil ? !state.system.web : p?.enabled != true
+        let unavailable = item.type == "goal" ? false : item.slug == nil ? !state.system.web : p?.enabled != true
         let busy = item.state == "running" || running.contains(item.key)
         let prompt = item.prompt ?? ((p?.name ?? "插件") + "   " + (item.input ?? ""))
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Pill("每天 " + item.clock, .burnt)
+                Pill(item.timing, .burnt)
 
                 Quiet(state.spaceName(item.space), "arrow.up.right") { ws.focus(item.space, thread: item.thread) }
                 if item.wx { Pill("微信提醒", .leaf) }
                 Spacer()
                 if busy {
+                    if let progress = item.progress { Text(progress).captioned(.hint) }
                     ProgressView().controlSize(.small)
+                } else if item.state == "finished" {
+                    Pill("已完成", .leaf)
+                } else if item.state == "cancelled" {
+                    Pill("已取消")
+                } else if item.state == "attention" {
+                    Pill("请检查结果", .clay)
+                } else if item.state == "retry" {
+                    Pill("等待重试", .clay)
                 } else if unavailable {
                     Pill("工具已停用")
                 } else if item.enabled == 0 {
@@ -513,6 +522,9 @@ struct AutomationPage: View {
                 }
             }
             Text(prompt).font(.system(size: 15, weight: .medium)).lineSpacing(5)
+            if item.type == "goal", let due = item.retry ?? item.due, item.enabled == 1, !busy {
+                Text("下次运行   " + due.date.label("MM-dd  HH:mm")).captioned(.hint)
+            }
             if let url = item.url, let ref = URL(string: url), ref.scheme == "https" {
                 Link(url, destination: ref).captioned(.burnt).lineLimit(2)
             }
@@ -522,10 +534,16 @@ struct AutomationPage: View {
                     MarkdownText(result, size: 13.5).padding(12)
                 }
             }
+            if item.type == "goal" { GoalHistory(item: item) }
             HStack {
-                Push("立即运行", icon: "play", small: true) { action(item, "run") }.disabled(unavailable || busy)
-                Push(item.enabled == 1 ? "暂停" : "恢复", small: true) {
-                    action(item, item.enabled == 1 ? "pause" : "resume")
+                if item.state != "cancelled" {
+                    Push("立即运行", icon: "play", small: true) { action(item, "run") }.disabled(unavailable || busy)
+                    Push(item.enabled == 1 ? "暂停" : "恢复", small: true) {
+                        action(item, item.enabled == 1 ? "pause" : "resume")
+                    }
+                    if item.type == "goal" {
+                        Quiet("修改", "slider.horizontal.3") { ws.present(.editSchedule(item)) }.disabled(busy)
+                    }
                 }
                 Spacer()
                 DotButton("trash", "删除自动化") {
@@ -533,5 +551,49 @@ struct AutomationPage: View {
                 }
             }
         }.padding(18).surface()
+    }
+}
+
+private struct GoalHistory: View {
+    @EnvironmentObject private var ws: Workspace
+    let item: Schedule
+    @State private var open = false
+    @State private var runs: [GoalRun] = []
+    @State private var error = ""
+    var body: some View {
+        DisclosureGroup("运行记录", isExpanded: $open) {
+            VStack(alignment: .leading, spacing: 9) {
+                if !error.isEmpty {
+                    Text(error).captioned(.clay)
+                } else if runs.isEmpty {
+                    Text("还没有运行记录").captioned(.hint)
+                }
+                ForEach(runs) { run in
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(Array(run.steps.enumerated()), id: \.offset) { _, step in
+                                Text(step.label + " · " + step.detail).captioned(.hint)
+                            }
+                            if let result = run.result { MarkdownText(result, size: 13).textSelection(.enabled) }
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(9)
+                    } label: {
+                        HStack {
+                            Text(run.started.date.label("MM-dd  HH:mm"))
+                            Text(run.label)
+                            if run.attempts > 1 { Text("尝试 \(run.attempts) 次").captioned(.hint) }
+                        }
+                    }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+        }.font(.system(size: 13.5))
+            .task(id: "\(open) \(item.id) \(item.state ?? "") \(item.checked ?? 0) \(item.progress ?? "")") {
+                guard open else { return }
+                do {
+                    let value = try await ws.link.call("goalHistory", ["id": item.id], as: [GoalRun].self)
+                    guard !Task.isCancelled else { return }
+                    runs = value
+                    error = ""
+                } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            }
     }
 }

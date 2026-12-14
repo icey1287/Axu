@@ -1,3 +1,4 @@
+import { scheduleLabel } from './schedule.js'
 import { observe, memoryRequest } from './learning.js'
 import { computerActions } from './computer-actions.js'
 import { createAssistant } from './assistant-tools.js'
@@ -131,6 +132,8 @@ export function createHarness({
   model,
   plugins,
   routines,
+  goals,
+  now = Date.now,
   preview,
   router = classify,
   launch,
@@ -231,7 +234,8 @@ export function createHarness({
         ? 'single'
         : contextLevel(db, s)
     const literal = mode === 'auto' && level === 'single' && !text.startsWith('/')
-    const parsed = control || (mode === 'auto' && !literal ? naturalAction(text) || parseInput(text) : {})
+    const parsed =
+      control || (mode === 'auto' && !literal ? naturalAction(text, now()) || parseInput(text) : {})
     const save = (kind, body) => {
       const memory = db.remember(s, body, kind, photo, { at, source })
       if (kind === 'moment' && level === 'space') db.infer(s, memory)
@@ -275,7 +279,12 @@ export function createHarness({
           result = memoryRequest({ ...args, question }) || (await assistant.answer(question))
         if (!result && !control && !literal && mode === 'auto')
           result = taskReply({ db, s, via, jobs, text, question })
-        if (!control && !literal && !result)
+        if (
+          !control &&
+          !literal &&
+          !result &&
+          !['定时', 'watch', '修改定时', '取消定时', '暂停', '恢复'].includes(parsed.op)
+        )
           result = await pluginAction({
             db,
             text,
@@ -450,7 +459,21 @@ export function createHarness({
             }
             case '定时': {
               const task = parsed.clock ? [null, parsed.clock, body] : body.match(/^(\d\d:\d\d)\s+([\s\S]+)$/)
-              const match = task && plugins?.match(task[2])
+              const match = task && (!parsed.cadence || parsed.cadence === 'daily') && plugins?.match(task[2])
+              if (task && !match && goals) {
+                const id = goals.add(s, {
+                  prompt: task[2],
+                  clock: task[1],
+                  cadence: parsed.cadence,
+                  due: parsed.due,
+                  via,
+                })
+                result = local(
+                  '好，' + scheduleLabel(goals.get(id)) + ' 我会' + task[2] + '。结果会回到这里。',
+                  { goal: id },
+                )
+                break
+              }
               need(match, '请告诉我每天几点、用哪个插件。比如「每天晚上九点告诉我这周练了多久」。')
               routines.add(s, { ...match, clock: task[1], via })
               result = local(
@@ -488,11 +511,16 @@ export function createHarness({
               const items = schedules(db, s, plugins)
               result = local(
                 items
-                  .map((r) => r.clock + ' · ' + r.title + (r.enabled && !r.paused ? '' : '（已暂停）'))
+                  .map(
+                    (r) =>
+                      (r.label || r.clock) + ' · ' + r.title + (r.enabled && !r.paused ? '' : '（已暂停）'),
+                  )
                   .join('\n') || '还没有订阅。',
               )
               break
             }
+            case '取消定时':
+            case '修改定时':
             case '暂停':
             case '恢复': {
               const items = schedules(db, s, plugins).filter(
@@ -505,9 +533,22 @@ export function createHarness({
                   items.map((r) => r.clock + ' · ' + r.title).join('\n'),
               )
               const task = items[0]
-              const service = task.service === 'web' ? watches : routines
+              if (op === '修改定时' || op === '取消定时') {
+                need(task.service === 'goal', '请在 Mac 的「自动化」页管理这项订阅。')
+                if (op === '修改定时') {
+                  const g = goals.change(task.id, parsed.update)
+                  result = local(
+                    '已改为' + scheduleLabel(g) + ' · ' + g.prompt + (g.enabled ? '。' : '（已暂停）。'),
+                  )
+                } else {
+                  goals.cancel(task.id)
+                  result = local('已取消「' + task.title + '」。')
+                }
+                break
+              }
+              const service = task.service === 'goal' ? goals : task.service === 'web' ? watches : routines
               service.toggle(task.id, op === '恢复')
-              result = local('已' + op + '每天 ' + task.clock + ' 的「' + task.title + '」。')
+              result = local('已' + op + (task.label || '每天 ' + task.clock) + ' 的「' + task.title + '」。')
               break
             }
             default:
@@ -528,7 +569,29 @@ export function createHarness({
     rememberQuestion(db, s, via, message, result.question)
     return { body: result.body, meta: result.meta, message }
   }
+  // A scheduled turn has no user control messages and does not consume a
+  // pending confirmation. It can read the original workspace, never a newer chat.
+  async function executeGoal({ goal, task, signal }) {
+    const s = db.thread(db.space(goal.space), goal.thread)
+    const args = {
+      db,
+      s,
+      config: { ...config },
+      before: 0,
+      signal,
+      model,
+      level: goal.level,
+      text: goal.prompt,
+    }
+    const assistant = createAssistant({ ...args, via: goal.via, task, browse, plugins, jobs, actions })
+    try {
+      return await converse({ ...args, assistant })
+    } finally {
+      assistant.close()
+    }
+  }
   return {
+    executeGoal,
     submit,
     busy: () => [...running.keys()],
     stop: (s) => running.get(s.id + '.' + s.thread)?.abort(),

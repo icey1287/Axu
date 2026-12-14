@@ -104,10 +104,11 @@ export function execution({ scope, signal, task }) {
 
   const privateTerms = () => protectedText.join('\n')
   function missing(final = true) {
-    if (!scope.mixed && !task) return []
+    if (!scope.mixed && !task && !scope.sources?.size) return []
     const needs = []
     if (scope.read && !completed.has('local')) needs.push('读取用户指定的本地内容')
-    if (scope.online && !completed.has('public')) needs.push('查阅所需的公开来源')
+    if (scope.sources?.size) needs.push('查阅余下的 ' + scope.sources.size + ' 个指定链接')
+    else if (scope.online && !completed.has('public')) needs.push('查阅所需的公开来源')
     if (final && scope.target && !completed.has('output')) needs.push('保存并核对结果')
     return needs
   }

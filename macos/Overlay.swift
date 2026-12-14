@@ -33,6 +33,7 @@ struct Overlay: View {
                 slug == nil ? "开发新插件" : "继续开发插件", "puzzlepiece.extension",
                 "描述想怎么用它。Codex Desktop 生成候选版本，沙箱测试通过后，由你决定是否启用。", 515
             )
+        case .editSchedule: return ("修改任务", "clock", "保留原工作区、话题和回执入口。", 500)
         case .subscription: return ("新建自动化", "clock", "在「\(state.space.name)」执行，结果会回到此刻的对话。", 500)
         case .reader(let id): return (state.docs.first { $0.id == id }?.title ?? "作品", "doc.text", "", 730)
         case .editor(let doc, _, _): return (doc == nil ? "新建文档" : "编辑作品", "doc.text", "", 615)
@@ -118,6 +119,7 @@ struct Overlay: View {
                 Text("候选文件暂未就绪。可稍后在插件页重新扫描。").captioned()
             }
         case .build(let slug, let text): BuildForm(slug: slug, initial: text)
+        case .editSchedule(let item): AutomationForm(state: state, plugin: false, item: item)
         case .subscription(let plugin): AutomationForm(state: state, plugin: plugin)
         case .reader(let id): Reader(id: id)
         case .editor(let doc, let body, let ai): Editor(state: state, doc: doc, initial: body, ai: ai)

@@ -215,6 +215,22 @@
             ws.go(.works)
             try await capture("works")
             ws.go(.automation)
+            try await ws.link.act(
+                "subscribe",
+                [
+                    "space": ws.snapshot!.space.id, "thread": ws.snapshot!.space.thread, "type": "goal",
+                    "prompt": "对比两个公开来源，只在有新公告时告诉我", "clock": "09:00", "cadence": "weekdays",
+                ])
+            try await ws.sync()
+            guard let item = ws.snapshot?.goals.first else { throw CocoaError(.fileReadUnknown) }
+            try await ws.link.act("subscription", ["type": "goal", "id": item.id, "action": "pause"])
+            try await ws.sync()
+            try check(ws.snapshot?.goals.first?.state == "paused", "定时任务没有暂停")
+            try await capture("goals")
+            ws.present(.editSchedule(item))
+            try await capture("goal-editor")
+            try await ws.link.act("subscription", ["type": "goal", "id": item.id, "action": "delete"])
+            try await ws.sync()
             ws.present(.subscription(true))
             try await capture("subscription")
             ws.go(.tasks)

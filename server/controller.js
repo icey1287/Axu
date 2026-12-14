@@ -42,7 +42,7 @@ const safeWX = (wx, withQR = false) => {
   const { owner, qr, ...status } = wx.status()
   return { ...status, ...(withQR && qr ? { qr: qr.split(',').at(-1) } : {}) }
 }
-export function createController({ db, config, jobs, wx, watches, routines, plugins, harness }) {
+export function createController({ db, config, jobs, wx, watches, routines, goals, plugins, harness }) {
   const spaceOf = ({ space, thread }) => (thread ? db.thread(db.space(space), thread) : db.space(space))
   const project = (s) => jobs.pathFor(s)
   const viaFor = (send) => (send ? need(wx.status().owner, '请先连接微信') : 'mac')
@@ -102,6 +102,12 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
       ),
       watches: db
         .all('SELECT ' + clockFields + ',url,prompt,state,checked FROM watches ORDER BY id DESC')
+        .map(clean),
+      goals: db
+        .all(
+          'SELECT id,space,thread,clock,cadence,due,retry,prompt,enabled,result,state,progress,checked,via FROM goals WHERE space=? ORDER BY id DESC',
+          s.id,
+        )
         .map(clean),
       routines: db.all('SELECT ' + clockFields + ',slug,input FROM routines ORDER BY id DESC').map(clean),
       system: {
@@ -401,22 +407,37 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
     ],
     subscribe: [
       z.discriminatedUnion('type', [
+        z.object({
+          ...watch,
+          type: z.literal('goal'),
+          prompt: text.max(4000),
+          cadence: text.max(16),
+          due: pos.optional(),
+        }),
         z.object({ ...watch, type: z.literal('watch'), url: text, prompt: text.max(800) }),
         z.object({ ...watch, type: z.literal('plugin'), slug: text, text: z.string().max(1200) }),
       ]),
       (p) => {
-        const handle = p.type === 'watch' ? watches : routines
+        const handle = p.type === 'goal' ? goals : p.type === 'watch' ? watches : routines
         return { id: handle.add(spaceOf(p), { ...p, via: viaFor(p.wx) }) }
+      },
+    ],
+    goalHistory: [z.object({ id: pos }), ({ id }) => goals.history(id)],
+    updateGoal: [
+      z.object({ id: pos, clock: text, cadence: text.max(16), prompt: text.max(4000), due: pos.optional() }),
+      (p) => {
+        goals.change(p.id, p)
+        return yes
       },
     ],
     subscription: [
       z.object({
         id: pos,
-        type: z.enum(['watch', 'plugin']),
+        type: z.enum(['watch', 'plugin', 'goal']),
         action: z.enum(['run', 'pause', 'resume', 'delete']),
       }),
       async (p) => {
-        const handle = p.type === 'watch' ? watches : routines
+        const handle = p.type === 'goal' ? goals : p.type === 'watch' ? watches : routines
         if (p.action === 'run') return { result: await handle.execute(p.id, { manual: true }) }
         if (p.action === 'delete') handle.remove(p.id)
         else handle.toggle(p.id, p.action === 'resume')

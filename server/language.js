@@ -1,4 +1,5 @@
-import { need } from './errors.js'
+import { scheduleCommand, scheduleLabel } from './schedule.js'
+export { spokenNumber } from './schedule.js'
 import { phrase } from './followups.js'
 
 const trim = (text) => phrase(text).replace(/^(?:请你|请|帮我|麻烦你|给我)\s*/, '')
@@ -76,7 +77,7 @@ const requests = [
     /^(?:把)?(?:这次|这趟)?(?:旅行|旅程|旅途)?(?:整理成|串成|做成|写成|生成|整理|做|写|回顾)(?:一[本份篇个])?(?:旅行|旅途|这次旅行|这趟旅行|旅程)?(?:回忆册|游记|回忆录)$/,
   ],
 ]
-export function naturalAction(text) {
+export function naturalAction(text, now) {
   if (text.startsWith('/')) return
   const value = trim(text)
   const ask = value.replace(/[?？]$/, '')
@@ -90,21 +91,14 @@ export function naturalAction(text) {
     /^(?:用浏览器|打开浏览器|让浏览器|在浏览器里|让桌面浏览器)(?:帮我)?[，,：:\s]*(.+)$/,
   )
   if (browser) return { op: 'browser', body: browser[1].trim() }
-  const toggle = value.match(
-    /^(暂停|恢复|继续|重新开启|停掉|停止)(?:每天的|我的|一下)?[「“]?([^」”\n]{1,80}?)[」”]?(?:的)?(?:定时任务|订阅|提醒|自动化)$/,
-  )
-  if (toggle) return { op: /暂停|停止|停掉/.test(toggle[1]) ? '暂停' : '恢复', body: toggle[2].trim() }
+  const schedule = scheduleCommand(value, now)
+  if (schedule) return schedule
   const plan = value.match(/^(?:记下|记一下|记录|保存)(?:一个|我的|这份)?计划[，,：:\s]*(.+)$/)
   if (plan) return { kind: 'plan', body: plan[1] }
   const preference = value.match(
     /^(?:记住|记一下|记下|记得)(?:我的偏好是|我的偏好)?[，,：:\s]*(我(?:平时|比较|很|最|不太|特别)?(?:不喜欢|喜欢|偏爱|讨厌|不吃|不喝|爱吃|习惯|偏好|对.+过敏).+)$/,
   )
   if (preference) return { kind: 'profile', body: preference[1] }
-  if (/^每天/.test(value)) {
-    const daily = parseDaily(value)
-    if (daily?.input.includes('https://')) return { op: 'watch', body: daily.input, clock: daily.clock }
-    if (daily) return { op: '定时', body: daily.input, clock: daily.clock }
-  }
 }
 
 export function developmentRequest(text) {
@@ -115,31 +109,6 @@ export function developmentRequest(text) {
   return /^(?:写|做|创建|开发|搭建|重构|修复|实现|修改)(?:一?[个款份座])?[^，,？?。！!\n]{0,28}(?:程序|应用|软件|网站|小游戏|网页|节拍器|app|脚本|代码|bug|工程)/i.test(
     intent,
   )
-}
-
-export function spokenNumber(value) {
-  value = value.replace('两', '二')
-  if (/^\d+$/.test(value)) return Number(value)
-  const chars = '零一二三四五六七八九'
-  const [left, right] = value.split('十')
-  return right === undefined
-    ? chars.indexOf(left)
-    : (left ? chars.indexOf(left) : 1) * 10 + (right ? chars.indexOf(right) : 0)
-}
-function parseDaily(text) {
-  const clock = text.match(
-    /^每天\s*(早上|上午|中午|下午|晚上|晚|凌晨)?\s*([0-9一二三四五六七八九十两零]{1,3})(?:[:：](\d\d)|[点时](?:(半)|([0-9一二三四五六七八九十零]{1,3})分)?)\s*[，,。]?\s*(?:请|帮我|告诉我|发给我|提醒我|给我|发我|汇报一下|统计一下)?\s*(.+)$/,
-  )
-  if (!clock) return
-  let hour = spokenNumber(clock[2])
-  if (/下午|晚上|晚|中午/.test(clock[1]) && hour < 12) hour += 12
-  if (clock[1] === '凌晨' && hour === 12) hour = 0
-  const minute = clock[4] ? 30 : spokenNumber(clock[3] || clock[5] || '0')
-  need(hour >= 0 && hour < 24 && minute >= 0 && minute < 60, '时间没听清，可以说「每天晚上九点」。')
-  return {
-    clock: String(hour).padStart(2, '0') + ':' + String(minute).padStart(2, '0'),
-    input: clock[6].trim(),
-  }
 }
 
 export function schedules(db, s, plugins) {
@@ -153,5 +122,11 @@ export function schedules(db, s, plugins) {
       const title = (plugin?.manifest.name || '待恢复的插件') + (r.input ? ' · ' + r.input.slice(0, 50) : '')
       return { ...r, title, service: 'plugin', paused: !plugin?.enabled }
     })
-  return [...pages, ...tasks].sort((a, b) => a.clock.localeCompare(b.clock))
+  const goals = db
+    .all(
+      "SELECT id,clock,cadence,due,prompt AS title,enabled FROM goals WHERE space=? AND state <> 'cancelled' ORDER BY id",
+      s.id,
+    )
+    .map((g) => ({ ...g, service: 'goal', label: scheduleLabel(g) }))
+  return [...pages, ...tasks, ...goals].sort((a, b) => a.clock.localeCompare(b.clock))
 }

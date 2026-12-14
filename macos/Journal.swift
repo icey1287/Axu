@@ -307,25 +307,59 @@ struct Reader: View {
 struct AutomationForm: View {
     @EnvironmentObject private var ws: Workspace
     let state: Snapshot
-    @State private var isPlugin: Bool
+    let item: Schedule?
+    @State private var kind: String
+    @State private var cadence: String
+    @State private var interval: Double
+    private var isPlugin: Bool { kind == "plugin" }
     @State private var url = ""
     @State private var prompt = ""
     @State private var clock = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: .now) ?? .now
     @State private var selected: String
     @State private var wx = false
     @State private var saving = false
-    init(state: Snapshot, plugin: Bool) {
+    init(state: Snapshot, plugin: Bool, item: Schedule? = nil) {
         self.state = state
-        _isPlugin = State(initialValue: plugin)
+        self.item = item
+        _kind = State(initialValue: plugin ? "plugin" : "goal")
+        let frequency = item?.cadence ?? "daily"
+        _cadence = State(initialValue: frequency.hasPrefix("interval") ? "interval" : frequency)
+        _interval = State(initialValue: Double(frequency.dropFirst(8)) ?? 60)
+        if let item {
+            _prompt = State(initialValue: item.prompt ?? "")
+            _wx = State(initialValue: item.wx)
+            if let due = item.due { _clock = State(initialValue: due.date) }
+        }
         _selected = State(initialValue: state.enabled.first?.slug ?? "")
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
-            Picker("类型", selection: $isPlugin) {
-                Text("关注网页").tag(false)
-                Text("定时运行插件").tag(true)
-            }.labelsHidden().pickerStyle(.segmented).onChange(of: isPlugin) { _, _ in prompt = "" }
-            if isPlugin {
+            if item == nil {
+                Picker("类型", selection: $kind) {
+                    Text("交代任务").tag("goal")
+                    Text("关注网页").tag("watch")
+                    Text("定时运行插件").tag("plugin")
+                }.labelsHidden().pickerStyle(.segmented).onChange(of: kind) { _, _ in prompt = "" }
+            }
+            if kind == "goal" {
+                Field("希望我做什么？", hint: "按时调用对话模型和工具。跟踪到新变化时再提醒你。") {
+                    MultiInput(text: $prompt, hint: "例如，查看两家机构的公开公告，对比本周新增项目，附上原文链接。", height: 92)
+                }
+                HStack {
+                    Picker("频率", selection: $cadence) {
+                        ForEach(Schedule.frequencies, id: \.0) { f in Text(f.1).tag(f.0) }
+                        Text("按间隔").tag("interval")
+                    }
+                    if cadence == "interval" {
+                        Stepper("每 \(Int(interval)) 分钟", value: $interval, in: 5...9999, step: 5)
+                    } else {
+                        DatePicker(
+                            "执行时间", selection: $clock,
+                            displayedComponents: cadence == "once" ? [.date, .hourAndMinute] : .hourAndMinute
+                        ).labelsHidden()
+                    }
+                }
+            } else if isPlugin {
                 Field("插件") {
                     Picker("插件", selection: $selected) {
                         ForEach(state.enabled) { p in
@@ -344,11 +378,17 @@ struct AutomationForm: View {
                     MultiInput(text: $prompt, hint: "例如，只总结新增的实习岗位，保留职位名和链接。", height: 64)
                 }
             }
-            DatePicker("每天执行时间", selection: $clock, displayedComponents: .hourAndMinute)
-            Toggle(state.weixin.connected ? "同时发送到微信" : "连接微信后可以开启提醒", isOn: $wx).disabled(!state.weixin.connected)
+            if kind != "goal" { DatePicker("每天执行时间", selection: $clock, displayedComponents: .hourAndMinute) }
+            if item == nil {
+                Toggle(state.weixin.connected ? "同时发送到微信" : "连接微信后可以开启提醒", isOn: $wx).disabled(
+                    !state.weixin.connected)
+            }
             FormButtons(
-                "创建自动化",
-                disabled: saving || (isPlugin ? selected.isEmpty : url.trimmed.isEmpty || !state.system.web),
+                item == nil ? "创建自动化" : "保存修改",
+                disabled: saving
+                    || (kind == "goal"
+                        ? prompt.trimmed.isEmpty || (cadence == "once" && clock <= Date.now)
+                        : isPlugin ? selected.isEmpty : url.trimmed.isEmpty || !state.system.web),
                 action: save)
         }
     }
@@ -358,17 +398,22 @@ struct AutomationForm: View {
         ws.perform {
             defer { saving = false }
             var p = state.space.params
-            p["type"] = isPlugin ? "plugin" : "watch"
+            p["type"] = kind
             p["wx"] = wx
             p["clock"] = clock.label("HH:mm")
             p["url"] = url.trimmed
             p["slug"] = selected
             p["text"] = prompt.trimmed
             p["prompt"] = prompt.trimmed.isEmpty ? "总结新增内容并保留原链接" : prompt.trimmed
-            try await ws.link.act("subscribe", p)
+            if kind == "goal" {
+                p["cadence"] = cadence == "interval" ? "interval" + String(Int(interval)) : cadence
+                if cadence == "once" { p["due"] = Int(clock.timeIntervalSince1970 * 1000) }
+            }
+            if let item { p["id"] = item.id }
+            try await ws.link.act(item == nil ? "subscribe" : "updateGoal", p)
             try await ws.sync()
             ws.go(.automation)
-            ws.toast("已创建自动化")
+            ws.toast(item == nil ? "已创建自动化" : "已更新任务")
         }
     }
 }
