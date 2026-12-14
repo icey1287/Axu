@@ -43,7 +43,7 @@ function setup(t, model, dependencies = {}) {
   const sent = [],
     trashed = []
   const rt = createRuntime(config, {
-    model: async (_c, sys, text, options) => model(text, options.tools, sys),
+    model: async (_c, sys, text, options) => model(text, options.tools, sys, options.history),
     runAgent: async () => assert.fail('日常操作不派工'),
     sendExternal: async (target) => sent.push(target),
     trash: async (path) => {
@@ -291,13 +291,15 @@ test('新文件已经落盘时，后续模型限流仍回报准确路径，同�
 
 test('模型只带回同一入口的终端结果摘要，追问可以保存该结果，但不能让网页接着读取', async (t) => {
   const prompts = []
-  const { wx, mac, home } = setup(t, async (text, tools, sys) => {
-    prompts.push(sys)
+  const { wx, mac, home } = setup(t, async (text, tools, sys, history) => {
+    prompts.push(JSON.stringify([sys, history]))
     if (text === '上一批练习的时长是多少？') {
       const data = await tools.bash.execute({ command: 'echo RAW_LOCAL_QUERY' })
       return data.stdout.includes('RAW_LOCAL_QUERY') ? '三首曲子合起来练了 51 分钟。' : '没找到'
     }
-    if (!sys.includes('51 分钟') || sys.includes('RAW_LOCAL_QUERY')) return '没拿到恰当的上下文'
+    if (!history.some((m) => m.content.includes('51 分钟'))) return '没拿到恰当的上下文'
+    assert.doesNotMatch(JSON.stringify(history), /RAW_LOCAL_QUERY/)
+    assert.doesNotMatch(sys, /51 分钟/)
     await tools.writeFile.execute({ path: '~/Documents/练习.txt', content: '练琴 51 分钟' })
     return '已写好'
   })

@@ -527,7 +527,7 @@ export function createHarness({
     // Do not send their raw arguments to the conversation model on the next turn.
     if (result.meta?.local || result.meta?.error || result.meta?.job || result.meta?.memory)
       db.run("UPDATE messages SET meta=json_set(meta,'$.local',json('true')) WHERE id=?", source)
-    result.meta = { ...result.meta, level }
+    result.meta = { ...result.meta, level, replyTo: source }
     const message = db.say(s, 'assistant', result.body, null, result.meta)
     rememberQuestion(db, s, via, message, result.question)
     return {

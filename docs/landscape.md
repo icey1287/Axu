@@ -44,6 +44,8 @@
 
 工具调用参考了 Pi 的[执行循环](https://github.com/earendil-works/pi/blob/main/packages/agent/src/agent-loop.ts)和[工具集合](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/src/core/tools/index.ts)。阿序复用 AI SDK 的 `ToolLoopAgent` 管理多步调用，API 和文本协议共享 Zod 参数定义。工具按配置、会话范围和运行环境注册。执行时核对来源、目标和确认状态，回执来自工具结果。新增能力可以直接注册工具。
 
+上下文组装参考 Pi 的[会话记录](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/src/core/session-manager.ts)和[模型调用前的消息转换](https://github.com/earendil-works/pi/blob/main/packages/agent/src/agent-loop.ts)。阿序把对话留在 SQLite，每次调用前按范围挑选完整问答，最多取 12 轮、约 8000 字符。近期问答优先，较早的长消息保留首尾。这个过程不改写本地原文，也不额外调用模型生成摘要。
+
 ## 已有方案做到哪里
 
 | 方案 | 公开资料可确认的能力 | 对 Axu 的启发 |

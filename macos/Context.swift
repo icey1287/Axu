@@ -50,7 +50,17 @@ struct ResponseSources: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Pill(level.name, .burnt)
-                Text("\(meta.historyCount ?? 0) 条历史问答  ·  \(ids.count) 条记忆  ·  \(docs.count) 篇文档").captioned()
+                Text("\(meta.historyCount ?? 0) 条历史消息  ·  \(ids.count) 条记忆  ·  \(docs.count) 篇文档").captioned()
+            }
+            if let used = meta.historyIds, !used.isEmpty {
+                let questions = state.history.filter { used.contains($0.id) && $0.role == "user" }
+                if !questions.isEmpty {
+                    DisclosureGroup("参考过的问题") {
+                        ForEach(questions) { question in
+                            Text(question.body).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
             }
             if ids.isEmpty && docs.isEmpty {
                 Text(level == .single ? "本次没有提供历史、记忆、文档或工作区名称。" : "本次没有提供记忆和文档。").captioned().padding(.vertical, 5)

@@ -211,3 +211,38 @@ test('普通聊天和指定的润色失败时直接说明问题，不拿记忆�
   assert.match(original.body, /小猫/)
   assert.equal(db.get('SELECT count(*) n FROM docs').n, 1)
 })
+
+test('上下文按完整问答裁剪，保留长文结尾和被后台通知隔开的问答，排除控制消息和撤回内容', (t) => {
+  const { db } = fixture(t)
+  const s = db.space(1)
+  const meta = { level: 'space', channel: 'mac', local: true }
+  const say = (role, text, extra) => db.say(s, role, text, null, { ...meta, ...extra })
+  for (let i = 0; i < 28; i++) {
+    say('user', '过去的问题' + i + '测'.repeat(900))
+    say('assistant', '过去的答案' + i + '答'.repeat(900), { historyCount: 0 })
+  }
+  const q = say('user', '真正的问题')
+  say('assistant', '通知', { background: true })
+  const a = say('assistant', '开头' + '很长'.repeat(5000) + '结尾的建议', { historyCount: 0, links: [] })
+  for (const extra of [
+    { error: true },
+    { retired: true },
+    { confirmation: 'delete' },
+    { mediaSource: 1 },
+    { channel: 'wx:test' },
+    { projectTag: 'other' },
+    { level: 'single' },
+  ]) {
+    say('user', '不可见问题')
+    say('assistant', '不可见回答', { historyCount: 0, ...extra })
+  }
+  say('user', '操作参数')
+  say('assistant', '操作预览')
+  const r = buildContext(db, s, '继续', undefined, 'space', undefined, [], { via: 'mac' })
+  assert.deepEqual(r.historyIds.slice(-2), [q, a])
+  assert.match(r.history.at(-1).content, /开头.*结尾的建议/s)
+  assert.doesNotMatch(JSON.stringify(r.history), /不可见|通知|操作参数|操作预览/)
+  assert.ok(r.history.reduce((n, m) => n + m.content.length, 0) <= 8000)
+  assert.equal(r.history.length % 2, 0)
+  r.history.forEach((m, i) => assert.equal(m.role, i % 2 ? 'assistant' : 'user'))
+})

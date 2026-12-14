@@ -365,3 +365,55 @@ test('同为 429 时，只在服务端明确区分额度、频率或负载时给
   assert.match(reason, /繁忙/)
   assert.doesNotMatch(reason, /private-data/)
 })
+
+for (const via of ['mac', 'wx:owner']) {
+  test('公开查询、换种途径、记忆检索后仍保留完整对话和公开来源 · ' + via, async (t) => {
+    const inputs = []
+    const { ask, visited, db } = setup(t, {
+      model: async (_, sys, text, { tools, history }) => {
+        inputs.push({ sys, history })
+        if (inputs.length === 1) {
+          await tools.webSearch.execute({ query: '蓝鲸展览' })
+          return '找到了展览公告。要打开原文吗？'
+        }
+        if (inputs.length === 2) {
+          const r = await tools.browsePage.execute({ url: article.url })
+          return r.error || '十点开放。'
+        }
+        if (inputs.length === 3) {
+          await tools.searchLocal.execute({ keyword: '开放时间' })
+          return '没发现你之前去过。'
+        }
+        if (inputs.length === 4) {
+          const r = await tools.webSearch.execute({ query: '蓝鲸展览 票价' })
+          return r.error || '查过了。'
+        }
+        return '结束'
+      },
+    })
+    const say = (text) => ask(text, { via })
+    const first = await say('查询蓝鲸展览场次')
+    const next = await say('可以，换个途径吧')
+    assert.equal(next.body, '十点开放。')
+    assert.equal(next.meta.historyCount, 2)
+    assert.deepEqual(
+      inputs[1].history.map((x) => x.content),
+      ['查询蓝鲸展览场次', first.body],
+    )
+    assert.match(inputs[1].sys, /example.org\/open/)
+    await say('我去过吗？')
+    const last = await say('再帮我联网查一下票价')
+    assert.equal(last.body, '查过了。')
+    assert.equal(last.meta.historyCount, 6)
+    assert.equal(visited.length, 3)
+    assert.equal(inputs[3].history.at(-1).content, '没发现你之前去过。')
+    assert.doesNotMatch(JSON.stringify(inputs[3].history), /工具请求|十七点|原始参数/)
+    assert.deepEqual(
+      last.meta.historyIds,
+      db
+        .history(db.space(1))
+        .slice(0, 6)
+        .map((m) => m.id),
+    )
+  })
+}

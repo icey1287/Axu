@@ -515,9 +515,11 @@ private struct Bubble: View {
                     }
                     if let count = meta.historyCount, let level = meta.level {
                         let sources = (meta.context?.count ?? 0) + (meta.documents?.count ?? 0)
-                        Quiet(
-                            sources > 0 ? "参考了 \(sources) 份资料" : count > 0 ? "参考了 \(count) 条对话" : "仅本条", level.icon
-                        ) {
+                        let usage = [
+                            count > 0 ? "\(count / 2) 轮历史" : nil,
+                            sources > 0 ? "\(sources) 份资料" : nil
+                        ].compactMap { $0 }.joined(separator: " · ")
+                        Quiet(usage.isEmpty ? level.name : usage, level.icon) {
                             ws.present(.context(meta))
                         }
                     } else if let refs = meta.context, !refs.isEmpty {

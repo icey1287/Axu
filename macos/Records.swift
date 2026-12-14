@@ -47,6 +47,7 @@ struct Metadata: Decodable {
     let error, background, local: Bool?
     let level: ContextLevel?
     let historyCount: Int?
+    let historyIds: [Int]?
     let refs, context, documents, learned: [Int]?
     let links: [Citation]?
     let actions: [String]?
