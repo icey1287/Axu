@@ -23,7 +23,9 @@ enum LocalRuntime {
         let override = home.appendingPathComponent("node-path")
         let selected = (try? String(contentsOf: override, encoding: .utf8))?.trimmingCharacters(
             in: .whitespacesAndNewlines)
-        let paths = [selected].compactMap { $0 }.filter { $0.hasPrefix("/") } + candidates
+        // A distribution bundle has a version-pinned helper. Source builds stay lightweight.
+        let embedded = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/node").path
+        let paths = [embedded] + [selected].compactMap { $0 }.filter { $0.hasPrefix("/") } + candidates
         guard let binary = paths.first(where: files.isExecutableFile(atPath:)) else {
             throw AxuError("需要 Node.js 22.18 或更高版本。安装后请点重试。")
         }

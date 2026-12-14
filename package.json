@@ -1,6 +1,6 @@
 {
   "name": "axu-local",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "node scripts/build.js",
+    "release:mac": "node scripts/release.js",
     "start": "npm run build && node scripts/install.js --here --open",
     "install:mac": "node scripts/install.js",
     "test": "node --test test/*.test.js",
@@ -22,7 +23,7 @@
     "check:plugin": "node scripts/probe-plugin.js",
     "connect:antigravity": "node scripts/antigravity.js",
     "format": "prettier --write server/*.js scripts/*.js test/*.js",
-    "format:mac": "xcrun swift-format format --in-place --parallel macos/*.swift scripts/icon.swift"
+    "format:mac": "xcrun swift-format format --in-place --parallel macos/*.swift scripts/*.swift"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "2.0.96",

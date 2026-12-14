@@ -13,12 +13,16 @@ import {
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bundle } from './bundle.js'
+import { embedNode, releasePath, swiftArch } from './runtime.js'
 
 if (process.platform !== 'darwin') throw Error('需在 macOS 上构建')
 const root = fileURLToPath(new URL('../', import.meta.url))
 process.chdir(root)
 const verify = process.argv.includes('--verify')
-const target = verify ? '.build/AxuCheck.app' : 'Axu.app'
+const distribution = process.argv.find((arg) => arg.startsWith('--dist='))?.split('=')[1]
+const arch = distribution || process.arch
+if (distribution && verify) throw Error('验收包不可发布')
+const target = distribution ? releasePath(arch) : verify ? '.build/AxuCheck.app' : 'Axu.app'
 const run = (bin, args, extra = {}) => execFileSync(bin, args, { stdio: 'inherit', ...extra })
 mkdirSync('.build', { recursive: true })
 // A few CLT updates leave a stale, second SwiftBridging module map.
@@ -47,7 +51,7 @@ try {
   const common = [
     'swiftc',
     '-target',
-    (process.arch === 'arm64' ? 'arm64' : 'x86_64') + '-apple-macosx14.0',
+    swiftArch(arch) + '-apple-macosx14.0',
     '-module-cache-path',
     cache,
     ...compilerFlags(),
@@ -74,6 +78,21 @@ try {
   }
   cpSync(icon, join(resources, 'AppIcon.icns'))
   await bundle(join(resources, 'Core'))
+  if (distribution) {
+    mkdirSync(join(target, '..'), { recursive: true })
+    embedNode(arch, contents, temp)
+    const makeBG = join(temp, 'make-background')
+    run('/usr/bin/xcrun', [
+      'swiftc',
+      '-module-cache-path',
+      cache,
+      ...compilerFlags(),
+      'scripts/installer.swift',
+      '-o',
+      makeBG,
+    ])
+    run(makeBG, [join(target, '..')])
+  }
   const sources = readdirSync('macos')
     .filter((p) => p.endsWith('.swift'))
     .sort()
@@ -98,7 +117,13 @@ try {
     if (!old.includes('org.axuapp.')) throw Error('同名应用不属于阿序，未覆盖。')
     renameSync(target, join(temp, 'previous.app'))
   }
-  renameSync(app, target)
+  try {
+    renameSync(app, target)
+  } catch (error) {
+    const previous = join(temp, 'previous.app')
+    if (existsSync(previous) && !existsSync(target)) renameSync(previous, target)
+    throw error
+  }
   console.log('已构建', target)
 } finally {
   rmSync(temp, { recursive: true, force: true })

@@ -1,6 +1,7 @@
 // Tencent protocol reference and current message fields:
 // https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md
 import { randomBytes, createDecipheriv } from 'node:crypto'
+import manifest from '../package.json' with { type: 'json' }
 import { need, UserError } from './errors.js'
 
 export function parseWire(text) {
@@ -22,7 +23,7 @@ export function origin(raw) {
   )
   return u.origin
 }
-const info = { channel_version: '2.4.10', bot_agent: 'Axu/0.1.0' }
+const info = { channel_version: '2.4.10', bot_agent: 'Axu/' + manifest.version }
 export async function request({ base, endpoint, token, body, signal, timeout = 15000 }) {
   const headers = { 'iLink-App-Id': 'bot', 'iLink-App-ClientVersion': String((2 << 16) | (4 << 8) | 10) }
   if (body)

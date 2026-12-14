@@ -50,3 +50,17 @@ npm run test:mac
 | `npm run check:plugin` | 在 Codex Desktop 开发示例插件，在临时库试跑。候选源码会留在用户插件目录 |
 
 不要把私钥、二维码、令牌、数据库、真实个人照片、实际用户会话或日志提交到仓库。复现问题时请只用合成数据。涉及第三方依赖的改动请保留原始许可，特别是 [桌面桥接代码的 MIT 声明](bridge/codex_bridge/LICENSE)。
+
+## 打包 macOS 发行版
+
+开发构建 `npm run build` 继续复用本机 Node.js。发布 DMG 时，在已运行 `npm ci` 的项目中准备 [dmgbuild](https://pypi.org/project/dmgbuild/2.0.0/) 的独立环境。以下命令适用于 macOS 26 和 Python 3.13。
+
+```sh
+python3 -m venv .build/pack-env
+.build/pack-env/bin/python -m pip install dmgbuild==2.0.0 ds-store==1.3.4 mac-alias==2.2.4
+npm run release:mac -- arm64 x64
+```
+
+只打当前架构可以运行 `npm run release:mac`。在 Apple Silicon Mac 上同时验证 Intel 版需要 Rosetta。发行脚本从 [Node.js 官方分发目录](https://nodejs.org/dist/v24.24.0/) 取得对应的 macOS 运行时，核对归档 SHA-256、目标架构及 Node.js Foundation 代码签名，再复制未改动的可执行文件和许可。升级运行时要一起更新 [固定版本与校验值](scripts/runtime.js)。
+
+脚本在独立目录生成应用，签名后制作拖放安装镜像，依次检查校验和、只读挂载、应用签名、版本、文件一致性和应用内运行时。插件、回忆册、工作区和 MIDI 验收使用临时数据。将 `dist/v版本号` 下本轮验证的 DMG 和 `SHA256SUMS.txt` 附到对应 GitHub Release。阿序本身使用本地临时签名，发布说明须标明未做 Apple 公证。不要上传开发目录、个人配置或本地数据库。

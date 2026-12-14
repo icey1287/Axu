@@ -1,15 +1,38 @@
 // Run after build. Uses only a disposable, offline user directory.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
+import { checkRuntime, runtime, swiftArch } from './runtime.js'
+import pkg from '../package.json' with { type: 'json' }
 
 const app = resolve(process.argv[2] || 'Axu.app')
 const core = join(app, 'Contents/Resources/Core')
 const run = (bin, args) => execFileSync(bin, args, { stdio: 'inherit' })
 run('/usr/bin/plutil', ['-lint', join(app, 'Contents/Info.plist')])
 run('/usr/bin/codesign', ['--verify', '--strict', app])
+const output = (bin, args) => execFileSync(bin, args, { encoding: 'utf8' }).trim()
+const helper = join(app, 'Contents/Helpers/node')
+const node = existsSync(helper) ? helper : process.execPath
+const version = output('/usr/bin/plutil', [
+  '-extract',
+  'CFBundleShortVersionString',
+  'raw',
+  join(app, 'Contents/Info.plist'),
+])
+assert.equal(version, pkg.version, '应用与源码版本不一致')
+if (node === helper || process.argv[3]) {
+  const arch = process.argv[3] || process.arch
+  assert.equal(node, helper, '发行包缺少运行时')
+  checkRuntime(node, arch)
+  run('/usr/bin/lipo', [join(app, 'Contents/MacOS/Axu'), '-verify_arch', swiftArch(arch)])
+  assert.equal(output(node, ['-p', 'process.version + " " + process.arch']), runtime + ' ' + arch)
+  assert(
+    readFileSync(join(app, 'Contents/Resources/Node-LICENSE.txt'), 'utf8').includes('Node.js contributors'),
+  )
+  console.log('内置 Node.js 签名、平台与版本 ✓', runtime, arch)
+}
 let bytes = 0
 for (const entry of readdirSync(app, { recursive: true, withFileTypes: true })) {
   const path = join(entry.parentPath, entry.name)
@@ -23,6 +46,7 @@ for (const entry of readdirSync(app, { recursive: true, withFileTypes: true })) 
   )
   if (!entry.isFile()) continue
   bytes += statSync(path).size
+  if (path === helper) continue // Verified against the Node.js Foundation signature above.
   const buffer = readFileSync(path)
   assert(!buffer.includes(homedir() + '/'), 'User path in ' + name)
   assert(!/sk-[a-f0-9]{28,}/i.test(buffer.toString('latin1')), 'Potential key in ' + name)
@@ -43,5 +67,5 @@ for (const [test, entry] of [
   ['check-core', 'main'],
   ['check-music', 'pitch'],
 ]) {
-  run(process.execPath, [join('scripts', test + '.js'), join(core, 'server', entry + '.js')])
+  run(node, [join('scripts', test + '.js'), join(core, 'server', entry + '.js')])
 }
