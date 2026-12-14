@@ -1,7 +1,7 @@
 function run({text, now, space}, axu) {
   const rules = [
     ["交通", /地铁|公交|打车|出租车|滴滴|高铁|动车|火车|机票|车票|船票|停车|过路费|加油|租车|骑行|大巴/],
-    ["餐饮", /面线糊|早餐|早饭|午餐|午饭|晚餐|晚饭|夜宵|小吃|咖啡|奶茶|饮料|矿泉水|水果|火锅|烧烤|海鲜|沙茶面|米粉|面条|包子|饭|粥|汤|饼/],
+    ["餐饮", /早餐|早饭|午餐|午饭|晚餐|晚饭|夜宵|小吃|咖啡|奶茶|饮料|矿泉水|水果|火锅|烧烤|海鲜|沙茶面|米粉|面条|包子|饭|粥|汤|饼/],
     ["住宿", /酒店|民宿|旅馆|客栈|青旅|房费|住宿/],
     ["游玩", /门票|景区|景点|博物馆|导游|乐园|演出|游船/],
     ["购物", /伴手礼|特产|纪念品|超市|购物|衣服/],
@@ -10,8 +10,8 @@ function run({text, now, space}, axu) {
   const names = rules.map(rule => rule[0])
   const input = (text || "").trim()
   const help = [
-    "记账：/旅费 28.50 面线糊",
-    "按关键词自动分类，未匹配归入其他。可指定类别，如 /旅费 28.50 餐饮 面线糊。",
+    "记账：/旅费 28.50 船票",
+    "按关键词自动分类，未匹配归入其他。可指定类别，如 /旅费 28.50 交通 船票。",
     "类别：" + names.join("、"),
     "/旅费 合计 查看当前工作区全部开支",
     "/旅费 撤销 删除最近一笔"
@@ -34,7 +34,7 @@ function run({text, now, space}, axu) {
       if (book.sums[name]) lines.push(name + " " + money(book.sums[name]))
     }
     lines.push("总额 " + money(total))
-    if (!book.count) lines.push("记第一笔：/旅费 28.50 面线糊")
+    if (!book.count) lines.push("记第一笔：/旅费 28.50 船票")
     return lines.join("\n")
   }
 
@@ -49,7 +49,7 @@ function run({text, now, space}, axu) {
     const [yuan, fraction = ""] = amount.split(".")
     const cents = Number(yuan) * 100 + Number(fraction.padEnd(2, "0"))
     if (!cents) return error
-    if (!parts.length) return "请填写开支说明，如 /旅费 28.50 面线糊"
+    if (!parts.length) return "请填写开支说明，如 /旅费 28.50 船票"
     const explicit = parts.length > 1 && names.includes(parts[0]) ? parts.shift() : null
     const note = parts.join(" ")
     if (note.length > 60 || /[\x00-\x1f]/.test(note)) return "说明限 60 字以内，请去掉控制字符。"

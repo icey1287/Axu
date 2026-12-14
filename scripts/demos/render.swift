@@ -180,14 +180,14 @@ extension Canvas {
     }
     func summary(_ step: Int) {
         let turn = turns[step]
-        let headlines = ["路上，随手记一笔。", "车费也一起记下。", "顺便打个练琴卡。", "这趟花了多少钱？"]
-        let notes = ["发给阿序，Mac 上的旅行账本就多了一笔。", "插件自动分好类，合计精确到分。", "用 #日常 临时切换，这条只写进练琴日历。", "下一句仍在「泉州周末」，不用重新说明。"]
+        let headlines = ["买了一张船票。", "等船时喝了杯咖啡。", "今天还弹了会儿琴。", "这趟花了多少钱？"]
+        let notes = ["发给阿序，Mac 上的旅行账本就多了一笔。", "插件自动分好类，合计精确到分。", "用 #日常 临时切换，这条只写进练琴日历。", "下一句仍在「海边两日」，不用重新说明。"]
         header(headlines[step], notes[step])
         let edge = rgb(0xE1E5DB)
         box(48, 267, 520, 202, 19, .white, border: step == 2 ? edge : rgb(0xF2C4A0))
         box(70, 288, 47, 47, 14, rgb(0xFFF0E3))
         symbol("suitcase.fill", 93, 311, 22, orange)
-        text("泉州周末", 132, 285, 21, ink, .semibold)
+        text("海边两日", 132, 285, 21, ink, .semibold)
         text("旅行记账", 133, 316, 14, quiet)
         let total = turn.expenses.reduce(0) { $0 + $1.cents }
         text(money(total), 540, 292, 29, orange, .semibold, align: .right, digits: true)
@@ -213,7 +213,7 @@ extension Canvas {
         for j in 0..<4 {
             box(49 + CGFloat(j) * 40, 635, 32, 5, 2.5, j == step ? orange : edge)
         }
-        text(["记餐费", "加车费", "记练琴", "查合计"][step], 224, 626, 16, ink, .medium)
+        text(["记船票", "记咖啡", "记练琴", "查合计"][step], 224, 626, 16, ink, .medium)
         symbol("desktopcomputer", 63, 682, 19, quiet)
         text("Mac 本地记录示意", 83, 672, 15, quiet)
     }
@@ -351,12 +351,12 @@ func handoff() throws {
     let data = try Data(contentsOf: input.appendingPathComponent("handoff.json"))
     let messages = try JSONDecoder().decode([Message].self, from: data)
     let items = messages.map { Balloon($0.mine, $0.text) }
-    let titles = ["想要一个新功能。", "请桌面帮忙写。", "先看看能不能用。", "试算一笔打车费。", "启用后，记第一笔。"]
-    let notes = ["在微信里说说，你需要什么工具。", "确认这张任务单，阿序才会派工。", "收到候选版本，查看权限和测试结果。", "在空账本中试算一笔打车费。", "发出启用指令，新插件就能记账了。"]
+    let titles = ["想要一个新功能。", "请桌面帮忙写。", "先看看能不能用。", "试记一杯咖啡。", "启用后，记第一笔。"]
+    let notes = ["在微信里说说，你需要什么工具。", "确认这张任务单，阿序才会派工。", "收到候选版本，查看权限和测试结果。", "在空账本里记一杯咖啡，试算后不留记录。", "发出启用指令，新插件就能记账了。"]
     let names = ["说出需求", "由 Codex Desktop 开发", "在 Mac 上检查", "隔离试跑", "启用插件"]
     let details = [
-        "旅行记账，自动分类，支持撤销", "本段演示回放仓库中的示例代码", "6 个用例通过  ·  仅申请独立存储", "交通  ¥18.00  ·  实际写入 0 笔",
-        "餐饮  ¥28.50  ·  实际写入 1 笔",
+        "旅行记账，自动分类，支持撤销", "本段演示回放仓库中的示例代码", "6 个用例通过  ·  仅申请独立存储", "餐饮  ¥18.00  ·  实际写入 0 笔",
+        "交通  ¥28.50  ·  实际写入 1 笔",
     ]
     var film = try Film("handoff", 1100, 736)
     func frame(_ cs: Int, _ n: Int, _ draft: String = "", _ t: CGFloat = 1, _ tap: Bool = false) throws {
@@ -506,7 +506,7 @@ try native(
 
 let scopeCuts = [Cut("code", 0, 80)] + typing("question", 0, 3)
 try native(
-    "context", ["这句单独问", "切到泉州周末", "找回草稿和设置"],
+    "context", ["这句单独问", "切到海边两日", "找回草稿和设置"],
     scopeCuts + [
         Cut("question3", 0, 84, 874, 390), Cut("memory-scope", 0, 216, 706, 422), Cut("single", 0, 116, 88, 597),
         Cut("trip", 1, 196, 85, 562), Cut("restored", 2, 188, 875, 389), Cut("scope", 2, 228),

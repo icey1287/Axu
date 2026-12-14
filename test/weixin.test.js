@@ -107,7 +107,7 @@ test('演示中的微信消息经过收发队列和插件，临时练琴不影�
   )
   assert.deepEqual(
     turns.at(-1).expenses.map((x) => x.category),
-    ['餐饮', '交通'],
+    ['交通', '餐饮'],
   )
   assert.equal(turns.at(-1).practice[0].piece, '夜曲')
 })
@@ -117,5 +117,5 @@ test('微信派工要等确认，桌面回执返回后先试跑，明确启用�
   assert.match(stream[1].text, /确认 1/)
   assert.match(stream[4].text, /尚未启用/)
   assert.match(stream[6].text, /没有写入/)
-  assert.match(stream[10].text, /餐饮/)
+  assert.match(stream[10].text, /交通 · 船票/)
 })

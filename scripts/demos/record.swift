@@ -76,17 +76,17 @@ func verifyDesktop(_ app: AxuDelegate) async {
         ws.notice = ""
         ws.insert("/旅费 ")
         try await shot("use")
-        try await draft("money", ["28", ".50 ", "面线", "糊"])
+        try await draft("money", ["28", ".50 ", "船", "票"])
         ws.send()
         try await ready()
         try await shot("paid")
         guard ws.snapshot!.history.last!.body.contains("28.50") else { throw AxuError("记账失败") }
 
-        let trip = try await ws.link.call("createSpace", ["name": "泉州周末", "type": "travel"], as: Space.self)
+        let trip = try await ws.link.call("createSpace", ["name": "海边两日", "type": "travel"], as: Space.self)
         try await ws.navigate(trip)
-        ws.send(Draft(text: "计划 明天去看提线木偶戏。"))
+        ws.send(Draft(text: "计划 明天去看日出。"))
         try await ready()
-        ws.send(Draft(text: "记下 拐进小巷吃了碗面线糊，胡椒很香。"))
+        ws.send(Draft(text: "记下 候船厅有架钢琴。我把那首夜曲弹完了。"))
         try await ready()
         try await shot("plans")
         let photo = try Data(contentsOf: LocalRuntime.resources.appendingPathComponent("Art/coast.webp"))
@@ -105,7 +105,7 @@ func verifyDesktop(_ app: AxuDelegate) async {
         try await shot("book", 650)
         guard case .reader(let id) = ws.panel else { throw AxuError("没有生成回忆册") }
         let doc = try await ws.link.call("readDoc", ["id": id], as: Document.self)
-        guard doc.sources?.count == 2 && doc.body?.contains("木偶") == false else { throw AxuError("亲历混入计划") }
+        guard doc.sources?.count == 2 && doc.body?.contains("日出") == false else { throw AxuError("亲历混入计划") }
         ws.present(nil)
         try await focus(3)
         try await shot("code")

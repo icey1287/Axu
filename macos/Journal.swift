@@ -27,7 +27,7 @@ struct NoteForm: View {
                 ForEach(Category.allCases) { k in Text(k.label).tag(k) }
             }.labelsHidden().pickerStyle(.segmented)
             Text(kind.hint).captioned()
-            MultiInput(text: $bodyText, hint: kind == .moment ? "巷口那碗面线糊，撒了很多胡椒…" : "写点什么…")
+            MultiInput(text: $bodyText, hint: kind == .moment ? "候船厅有架钢琴，琴凳有点矮…" : "写点什么…")
             if let thumb = memory?.photo {
                 LocalPhoto(id: thumb).frame(maxHeight: 85).clipShape(RoundedRectangle(cornerRadius: 9))
             } else if let image, let img = NSImage(data: image) {

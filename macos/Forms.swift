@@ -9,7 +9,7 @@ struct SpaceForm: View {
     @FocusState private var focus: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 19) {
-            Field("名字", hint: "例如 泉州周末、练琴或实习。微信里发 #名字 就能切换。") {
+            Field("名字", hint: "例如 海边两日、练琴或实习。微信里发 #名字 就能切换。") {
                 TextField("工作区名称", text: $name).textFieldStyle(.plain).fieldSurface().focused($focus).onSubmit(
                     save)
             }
@@ -329,7 +329,7 @@ struct HelpForm: View {
     @EnvironmentObject private var ws: Workspace
     let examples = [
         ("切换工作区", "#旅行手记"), ("在别处问一次", "#日常 记下 今天练琴三十分钟"),
-        ("新建旅行空间", "/新建 泉州 旅行"), ("亲历", "记下 在小巷吃了面线糊，胡椒很香"),
+        ("新建旅行空间", "/新建 海边两日 旅行"), ("亲历", "记下 在候船厅弹了一首夜曲"),
         ("计划", "计划 明天看日落"), ("共享偏好", "偏好 喜欢安静的小店"),
         ("整理回忆册", "/回顾"), ("切换对话", "/对话"), ("委托开发", "/codex 给这个项目增加深色模式"),
         ("加新功能", "帮我加一个功能，记录实习投递进度"), ("插件列表", "/插件"),

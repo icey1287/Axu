@@ -163,7 +163,7 @@ export async function recap({ db, s, config: c, signal, model = complete, range 
   )
   if (!rows.length)
     return {
-      body: '这里还没有亲历记录。发一张照片，或写「记下 巷口的面线糊，胡椒很香」。计划和笔记不会写进回忆。',
+      body: '这里还没有亲历记录。发一张照片，或写「记下 在候船厅弹了一首夜曲」。计划和笔记不会写进回忆。',
       meta: { local: true },
     }
   let body,

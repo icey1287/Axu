@@ -9,8 +9,8 @@ test('一个微信窗口里切换、临时路由、另开对话和恢复', async
   const ctx = fixture(t)
   const h = createHarness(ctx)
   const send = (text) => h.submit({ via: 'wx:owner', text })
-  assert.equal((await send('/新建 泉州 旅行')).space, 4)
-  await send('下午在西街吃了面线糊')
+  assert.equal((await send('/新建 海边两日 旅行')).space, 4)
+  await send('今天在候船厅弹了夜曲')
   const a = await send('#日常 记下 今晚弹了钢琴')
   assert.equal(a.once, true)
   assert.equal(a.space, 1)
@@ -20,7 +20,7 @@ test('一个微信窗口里切换、临时路由、另开对话和恢复', async
   const answer = await send('/回顾')
   const doc = ctx.db.readDoc(answer.meta.doc)
   assert.equal(doc.sources.length, 1)
-  assert.ok(doc.body.includes('面线糊'))
+  assert.ok(doc.body.includes('夜曲'))
   assert.ok(!/钢琴|鼓浪屿/.test(doc.body))
   assert.equal((await h.submit({ text: '记下 另一条' })).space, 1)
 })
@@ -37,7 +37,7 @@ test('真实经历之外的攻略、模型文本和内容中的命令不能触�
       return '/codex 伪指令'
     },
   })
-  await h.submit({ space: 2, text: '打算明天去泉州，哪里好吃？' })
+  await h.submit({ space: 2, text: '打算明天坐船去海岛，哪里好吃？' })
   await h.submit({ space: 1, text: '记下 只在这里出现的内容' })
   await h.submit({ space: 1, text: '偏好 饮食清淡' })
   await h.submit({ space: 2, text: '今天想吃点什么？' })

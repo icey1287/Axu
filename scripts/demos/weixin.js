@@ -67,7 +67,7 @@ async function simulate(fn) {
   })
   try {
     plugins.init()
-    const space = db.create('泉州周末', 'travel')
+    const space = db.create('海边两日', 'travel')
     db.pref('focus.wx', space.id)
     db.pref('focus.mac', 3)
     wx.start()
@@ -111,7 +111,7 @@ export function chatStory(bytes = exampleBytes()) {
     const { hash, slug } = plugins.importPackage(zip)
     assert.equal(slug, 'travel-expenses')
     await plugins.enable(hash)
-    const messages = ['/旅费 28.50 面线糊', '/旅费 18 打车', '#日常 今天练琴 35 分钟 夜曲', '/旅费 合计']
+    const messages = ['/旅费 28.50 船票', '/旅费 18 咖啡', '#日常 今天练琴 35 分钟 夜曲', '/旅费 合计']
     const turns = []
     for (const text of messages) {
       const reply = await send(text)
@@ -124,7 +124,7 @@ export function chatStory(bytes = exampleBytes()) {
     }
     assert.equal(stream.length, 8)
     assert.match(turns[2].reply, /【日常 · 临时】.*35 分钟/)
-    assert.match(turns[3].reply, /【泉州周末】.*2 笔[\s\S]*总额 46\.50 元/)
+    assert.match(turns[3].reply, /【海边两日】.*2 笔[\s\S]*总额 46\.50 元/)
     assert.equal(turns[3].practice.length, 1)
     assert.equal(turns[3].expenses.length, 2)
     assert.equal(read('practice', space.id, 'sessions').length, 0)
@@ -146,10 +146,10 @@ export function desktopStory() {
     assert.match(result, /通过 6 个试跑检查/)
     assert.equal(plugins.match('/旅费'), null)
     const key = result.match(/启用 ([0-9a-f]{12})/)[1]
-    assert.match(await send('/试用 ' + key + ' 18 打车'), /18.00 元/)
+    assert.match(await send('/试用 ' + key + ' 18 咖啡'), /18.00 元/)
     assert.equal(read('travel-expenses', space.id, 'page-0').length, 0)
     assert.match(await send('/启用 ' + key), /已启用/)
-    assert.match(await send('/旅费 28.50 面线糊'), /总额 28.50 元/)
+    assert.match(await send('/旅费 28.50 船票'), /总额 28.50 元/)
     assert.equal(stream.length, 11)
     assert(!JSON.stringify(stream).includes(base))
     return stream

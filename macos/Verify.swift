@@ -94,11 +94,11 @@
             ws.present(nil)
             let plugin = ws.snapshot!.plugins.first { $0.slug == "travel-expenses" }!
             try await ws.link.act("plugin", ["action": "enable", "slug": plugin.slug, "hash": plugin.hash!])
-            let space = try await ws.link.call("createSpace", ["name": "泉州周末", "type": "travel"], as: Space.self)
+            let space = try await ws.link.call("createSpace", ["name": "海边两日", "type": "travel"], as: Space.self)
             try await ws.navigate(space)
             try await pause(200)
             guard let box = app.window.firstResponder as? NSTextView else { throw AxuError("未聚焦") }
-            box.insertText("/旅费 28.50 面线糊", replacementRange: NSRange(location: NSNotFound, length: 0))
+            box.insertText("/旅费 28.50 船票", replacementRange: NSRange(location: NSNotFound, length: 0))
             guard
                 let key = NSEvent.keyEvent(
                     with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
@@ -109,7 +109,7 @@
             try await pause(200)
             try await settled()
             try check(ws.snapshot?.history.last?.body.contains("28.50") == true, "原生键盘回车未执行插件")
-            try await say("/旅费 8.35 公交")
+            try await say("/旅费 8.35 咖啡")
             try check(ws.snapshot?.history.last?.body.contains("36.85 元") == true, "插件合计异常")
             try await capture("chat")
             guard let field = (app.window.firstResponder as? NSTextView)?.enclosingScrollView,
@@ -119,7 +119,7 @@
             let distance = content.isFlipped ? content.bounds.height - middle : middle
             try check(distance < 165, "单行输入框占用了过多消息空间")
             try await say("计划 明天去海边散步")
-            try await say("记下 拐进巷口吃了面线糊，胡椒很香。")
+            try await say("记下 候船厅有架钢琴。我把那首夜曲弹完了。")
             let bytes = try Data(contentsOf: LocalRuntime.resources.appendingPathComponent("Art/coast.webp"))
             let reply = try await ws.link.call(
                 "chat", ["space": space.id, "text": "记下 黄昏走到海边，远处有一座灯塔。", "image": bytes.base64EncodedString()],
@@ -135,7 +135,7 @@
             try await ws.renderBook(doc, to: small)
             let pdf = PDFDocument(url: small)
             try check(
-                pdf?.pageCount == 2 && pdf?.string?.contains("面线糊") == true
+                pdf?.pageCount == 2 && pdf?.string?.contains("夜曲") == true
                     && pdf?.string?.contains("明天") == false, "PDF 没有按时间还原照片和原话")
             let prose = String(repeating: "小巷很安静。进门，靠窗坐下。街上的光映在茶汤里。", count: 67)
             let extra = Memory(
