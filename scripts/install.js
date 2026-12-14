@@ -16,8 +16,9 @@ import {
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
+import { checkArm64, requireMac } from './runtime.js'
 
-if (process.platform !== 'darwin') throw Error('需要 macOS')
+requireMac()
 process.umask(0o077)
 const root = fileURLToPath(new URL('../', import.meta.url))
 const support = join(homedir(), 'Library', 'Application Support', 'Axu')
@@ -27,6 +28,7 @@ const dest = here ? original : join(homedir(), 'Applications', 'Axu.app')
 const run = (bin, args) => execFileSync(bin, args, { stdio: 'inherit' })
 if (!existsSync(original)) throw Error('请先运行 npm run build')
 run('/usr/bin/codesign', ['--verify', '--strict', original])
+checkArm64(join(original, 'Contents/MacOS/Axu'))
 mkdirSync(support, { recursive: true, mode: 0o700 })
 if (!lstatSync(support).isDirectory()) throw Error('数据目录必须是独立文件夹')
 const settings = join(support, '.env')

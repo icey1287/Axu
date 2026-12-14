@@ -4,14 +4,18 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
-import { checkRuntime, runtime, swiftArch } from './runtime.js'
+import { checkArm64, checkRuntime, requireMac, runtime } from './runtime.js'
 import pkg from '../package.json' with { type: 'json' }
 
+requireMac()
+if (process.argv.length > 4 || (process.argv[3] && process.argv[3] !== '--dist'))
+  throw Error('用法：node scripts/verify-release.js [Axu.app] [--dist]')
 const app = resolve(process.argv[2] || 'Axu.app')
 const core = join(app, 'Contents/Resources/Core')
 const run = (bin, args) => execFileSync(bin, args, { stdio: 'inherit' })
 run('/usr/bin/plutil', ['-lint', join(app, 'Contents/Info.plist')])
 run('/usr/bin/codesign', ['--verify', '--strict', app])
+checkArm64(join(app, 'Contents/MacOS/Axu'))
 const output = (bin, args) => execFileSync(bin, args, { encoding: 'utf8' }).trim()
 const helper = join(app, 'Contents/Helpers/node')
 const node = existsSync(helper) ? helper : process.execPath
@@ -22,16 +26,14 @@ const version = output('/usr/bin/plutil', [
   join(app, 'Contents/Info.plist'),
 ])
 assert.equal(version, pkg.version, '应用与源码版本不一致')
-if (node === helper || process.argv[3]) {
-  const arch = process.argv[3] || process.arch
+if (node === helper || process.argv[3] === '--dist') {
   assert.equal(node, helper, '发行包缺少运行时')
-  checkRuntime(node, arch)
-  run('/usr/bin/lipo', [join(app, 'Contents/MacOS/Axu'), '-verify_arch', swiftArch(arch)])
-  assert.equal(output(node, ['-p', 'process.version + " " + process.arch']), runtime + ' ' + arch)
+  checkRuntime(node)
+  assert.equal(output(node, ['-p', 'process.version + " " + process.arch']), runtime + ' arm64')
   assert(
     readFileSync(join(app, 'Contents/Resources/Node-LICENSE.txt'), 'utf8').includes('Node.js contributors'),
   )
-  console.log('内置 Node.js 签名、平台与版本 ✓', runtime, arch)
+  console.log('内置 Node.js 签名、平台与版本 ✓', runtime, 'arm64')
 }
 let bytes = 0
 for (const entry of readdirSync(app, { recursive: true, withFileTypes: true })) {

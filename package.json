@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "os": ["darwin"],
+  "cpu": ["arm64"],
   "engines": {
     "node": ">=22.18"
   },
@@ -42,7 +44,7 @@
     "@jitl/quickjs-wasmfile-release-asyncify": "0.31.0"
   },
   "devDependencies": {
-    "esbuild": "0.28.2",
+    "@esbuild/darwin-arm64": "0.28.2",
     "prettier": "3.10.3"
   },
   "description": "阿序 · 本地常驻的 macOS 私人助理与桌面插件工作台"

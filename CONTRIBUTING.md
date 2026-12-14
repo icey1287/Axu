@@ -20,7 +20,7 @@
 
 ## 本地验证
 
-先安装 Node.js 22.18+ 和 Apple Command Line Tools，运行 `npm ci`。下列检查使用临时数据，无需模型密钥、微信账号或桌面登录。
+在 Apple Silicon Mac 上安装 Node.js 22.18+ 和 Apple Command Line Tools，运行 `npm ci`。下列检查使用临时数据，无需模型密钥、微信账号或桌面登录。
 
 ```sh
 npm test
@@ -58,10 +58,10 @@ npm run test:mac
 ```sh
 python3 -m venv .build/pack-env
 .build/pack-env/bin/python -m pip install dmgbuild==2.0.0 ds-store==1.3.4 mac-alias==2.2.4
-npm run release:mac -- arm64 x64
+npm run release:mac
 ```
 
-只打当前架构可以运行 `npm run release:mac`。在 Apple Silicon Mac 上同时验证 Intel 版需要 Rosetta。发行脚本从 [Node.js 官方分发目录](https://nodejs.org/dist/v24.24.0/) 取得对应的 macOS 运行时，核对归档 SHA-256、目标架构及 Node.js Foundation 代码签名，再复制未改动的可执行文件和许可。升级运行时要一起更新 [固定版本与校验值](scripts/runtime.js)。
+发行脚本从 [Node.js 官方分发目录](https://nodejs.org/dist/v24.24.0/) 取得 macOS arm64 运行时，核对归档 SHA-256、可执行文件架构和 Node.js Foundation 代码签名，复制原始可执行文件和许可。升级运行时要一起更新 [固定版本与校验值](scripts/runtime.js)。
 
 脚本在独立目录生成应用，签名后制作拖放安装镜像，依次检查校验和、只读挂载、应用签名、版本、文件一致性和应用内运行时。插件、回忆册、工作区和 MIDI 验收使用临时数据。将 `dist/v版本号` 下本轮验证的 DMG、示例插件包和 `SHA256SUMS.txt` 附到对应 GitHub Release。阿序本身使用本地临时签名，发布说明须标明未做 Apple 公证。不要上传开发目录、个人配置或本地数据库。
 

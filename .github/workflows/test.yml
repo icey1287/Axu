@@ -16,6 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.18.0'
+          architecture: arm64
           cache: npm
       - run: npm ci --no-audit
       - run: npm test

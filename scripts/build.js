@@ -13,17 +13,18 @@ import {
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bundle } from './bundle.js'
-import { embedNode, releasePath, swiftArch } from './runtime.js'
+import { embedNode, releasePath, requireMac } from './runtime.js'
 
-if (process.platform !== 'darwin') throw Error('需在 macOS 上构建')
+requireMac()
+if (process.argv.slice(2).some((arg) => !['--demo', '--verify', '--icon', '--dist'].includes(arg)))
+  throw Error('用法：node scripts/build.js [--demo | --verify | --dist] [--icon]')
 const root = fileURLToPath(new URL('../', import.meta.url))
 process.chdir(root)
 const demo = process.argv.includes('--demo')
 const verify = demo || process.argv.includes('--verify')
-const distribution = process.argv.find((arg) => arg.startsWith('--dist='))?.split('=')[1]
-const arch = distribution || process.arch
+const distribution = process.argv.includes('--dist')
 if (distribution && verify) throw Error('验收包不可发布')
-const target = distribution ? releasePath(arch) : verify ? '.build/AxuCheck.app' : 'Axu.app'
+const target = distribution ? releasePath : verify ? '.build/AxuCheck.app' : 'Axu.app'
 const run = (bin, args, extra = {}) => execFileSync(bin, args, { stdio: 'inherit', ...extra })
 mkdirSync('.build', { recursive: true })
 // A few CLT updates leave a stale, second SwiftBridging module map.
@@ -52,7 +53,7 @@ try {
   const common = [
     'swiftc',
     '-target',
-    swiftArch(arch) + '-apple-macosx14.0',
+    'arm64-apple-macosx14.0',
     '-module-cache-path',
     cache,
     ...compilerFlags(),
@@ -78,20 +79,12 @@ try {
     renameSync(nextIcon, icon)
   }
   cpSync(icon, join(resources, 'AppIcon.icns'))
-  await bundle(join(resources, 'Core'))
+  bundle(join(resources, 'Core'), temp)
   if (distribution) {
     mkdirSync(join(target, '..'), { recursive: true })
-    embedNode(arch, contents, temp)
+    embedNode(contents, temp)
     const makeBG = join(temp, 'make-background')
-    run('/usr/bin/xcrun', [
-      'swiftc',
-      '-module-cache-path',
-      cache,
-      ...compilerFlags(),
-      'scripts/installer.swift',
-      '-o',
-      makeBG,
-    ])
+    run('/usr/bin/xcrun', [...common, 'scripts/installer.swift', '-o', makeBG])
     run(makeBG, [join(target, '..')])
   }
   const sources = readdirSync('macos')
