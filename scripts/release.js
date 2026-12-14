@@ -1,4 +1,4 @@
-// Verify the mounted image and the example plugin before publishing checksums.
+// Verify the mounted image and the example plugin before staging the two assets.
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import {
@@ -68,9 +68,16 @@ const bytes = exampleBytes()
 await chatStory(bytes)
 const plugin = join(stage, sampleName)
 writeFileSync(plugin, bytes)
-const hashes = [sha256(image) + '  ' + file, sha256(plugin) + '  ' + sampleName]
-renameSync(image, join(folder, file))
-renameSync(plugin, join(folder, sampleName))
+const hashes = []
+for (const [path, name] of [
+  [image, file],
+  [plugin, sampleName],
+]) {
+  const digest = sha256(path)
+  const output = join(folder, name)
+  renameSync(path, output)
+  assert.equal(sha256(output), digest)
+  hashes.push(digest + '  ' + name)
+}
 rmdirSync(stage)
-writeFileSync(join(folder, 'SHA256SUMS.txt'), hashes.join('\n') + '\n')
 console.log(folder, '\n' + hashes.join('\n'))
