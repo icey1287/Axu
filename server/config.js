@@ -7,6 +7,7 @@ export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const file = resolve(root, '.env')
 if (existsSync(file)) process.loadEnvFile(file)
 const env = process.env
+const desktopCLI = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
 const api = (address) => {
   const u = new URL(address)
   if (
@@ -26,9 +27,10 @@ export const config = {
   home: resolve(root, env.AXU_HOME || '.axu'),
   port: Number(env.AXU_PORT || 4317),
   chrome: env.AXU_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  codex: env.AXU_CODEX || 'codex',
-  agy: env.AXU_AGY || (existsSync(resolve(root, '.axu/bin/agy')) ? resolve(root, '.axu/bin/agy') : 'agy'),
-  projects: resolve(env.AXU_PROJECTS || resolve(homedir(), 'Documents', 'Axu')),
+  codex: env.AXU_CODEX || (existsSync(desktopCLI) ? desktopCLI : 'codex'),
+  python: env.AXU_PYTHON || 'python3',
+  plugins: resolve(env.AXU_PLUGINS || resolve(homedir(), 'Axu', 'Plugins')),
+  projects: resolve(env.AXU_PROJECTS || resolve(homedir(), 'Axu', 'Projects')),
   weixin: 'https://ilinkai.weixin.qq.com',
 }
 if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535)

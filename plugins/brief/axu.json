@@ -1,0 +1,8 @@
+{
+  "api": 1, "name": "一周来信", "version": "1.0.0",
+  "description": "将工作区内近七天的亲历记录写成给未来自己的信，附原始片段。",
+  "command": "来信", "triggers": ["给未来的我写封信"],
+  "permissions": ["memory:read","model","docs:write"],
+  "example": "写给下一个星期一的我",
+  "tests": [{"input":"","contains":"亲历"}]
+}

@@ -1,0 +1,99 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createCipheriv, randomBytes } from 'node:crypto'
+import { createWeixin, channelFor } from '../server/weixin.js'
+import { parseWire, decodeImage, origin } from '../server/ilink.js'
+import { fixture } from './helpers.js'
+
+const user = { user: 'me', bot: 'my-bot', token: 'not-a-real-token', base: 'https://ilinkai.weixin.qq.com' }
+const message = {
+  from_user_id: 'me',
+  to_user_id: 'my-bot',
+  context_token: 'context',
+  message_id: '111111',
+  message_type: 1,
+  item_list: [{ type: 1, text_item: { text: '记下 你好' } }],
+}
+const blocked = (signal) =>
+  new Promise((_, fail) => signal.addEventListener('abort', () => fail(Error()), { once: true }))
+
+test('只响应扫码所有者，同一消息及重启后的重放均被过滤，失效上下文不会吞掉回执', async (t) => {
+  const ctx = fixture(t)
+  ctx.db.pref('wx.account', user)
+  let count = 0,
+    fail = true
+  const sent = []
+  const opts = {
+    ...ctx,
+    api: async ({ endpoint, body, signal }) => {
+      if (endpoint === 'getupdates') return blocked(signal)
+      if (fail) throw Error()
+      sent.push(body.msg)
+    },
+    submit: async ({ text }) => {
+      count++
+      return { space: 1, body: '记录成功', meta: {} }
+    },
+  }
+  const wx = createWeixin(opts)
+  wx.start()
+  await wx.receive({
+    msgs: [{ ...message, from_user_id: 'stranger' }, { ...message, group_id: 'g' }, message, message],
+    get_updates_buf: 'cursor',
+  })
+  assert.equal(count, 1)
+  assert.equal(wx.status().pending, 1)
+  assert.ok(!JSON.stringify(wx.status()).includes(user.token))
+  wx.close()
+  fail = false
+  const next = createWeixin(opts)
+  next.start()
+  await next.receive({ msgs: [message] })
+  await next.flush()
+  assert.equal(count, 1)
+  assert.equal(sent[0].context_token, 'context')
+  assert.equal(sent[0].to_user_id, 'me')
+  assert.equal(sent[0].message_state, 2)
+  assert.equal(next.status().pending, 0)
+  next.disconnect()
+  next.notify(channelFor(user), '不应送达')
+  assert.equal(ctx.db.all('select * from outbox').length, 0)
+})
+test('扫码和验证码只绑定官方返回的本人，不向 UI 暴露令牌', async (t) => {
+  const ctx = fixture(t)
+  const wx = createWeixin({
+    ...ctx,
+    api: async ({ endpoint, signal }) => {
+      if (endpoint.startsWith('get_bot_qrcode'))
+        return { qrcode: 'test', qrcode_img_content: 'https://example.com' }
+      if (endpoint.includes('&verify_code=123'))
+        return {
+          status: 'confirmed',
+          bot_token: user.token,
+          ilink_bot_id: user.bot,
+          ilink_user_id: user.user,
+          baseurl: user.base,
+        }
+      if (endpoint.startsWith('get_qrcode_status')) return { status: 'need_verifycode' }
+      return blocked(signal)
+    },
+  })
+  await wx.pair()
+  assert.equal(wx.status().state, 'verify')
+  wx.verify('123')
+  await new Promise((r) => setImmediate(r))
+  assert.equal(wx.status().connected, true)
+  assert.equal(wx.status().qr, undefined)
+  assert.ok(!JSON.stringify(wx.status()).includes(user.token))
+  wx.disconnect()
+})
+test('保留 uint64 编号，校验服务地址，图片支持两种密钥编码', () => {
+  const obj = parseWire('{"message_id":18446744073709551615}')
+  assert.equal(obj.message_id, '18446744073709551615')
+  assert.throws(() => origin('https://evil.invalid/weixin.qq.com'))
+  const key = randomBytes(16)
+  const enc = createCipheriv('aes-128-ecb', key, null)
+  const buf = Buffer.concat([enc.update(Buffer.from('测试照片')), enc.final()])
+  for (const k of [key, Buffer.from(key.toString('hex'))])
+    assert.equal(decodeImage({ media: { aes_key: k.toString('base64') } }, buf).toString(), '测试照片')
+})

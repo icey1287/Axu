@@ -1,0 +1,7 @@
+{
+  "api": 1, "name": "想看清单", "version": "1.0.0",
+  "description": "收下朋友安利的番剧、电影和书，随时划掉看完的条目。",
+  "command": "想看", "triggers": ["加入想看", "我想看"],
+  "permissions": ["state"], "example": "宇宙探索编辑部",
+  "tests": [{"input":"示例动画","contains":"示例动画"}]
+}

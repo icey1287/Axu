@@ -1,0 +1,11 @@
+{
+  "api": 1,
+  "name": "练琴日历",
+  "version": "1.0.0",
+  "description": "记录曲目与分钟数，随时查看本周练习。",
+  "command": "练琴",
+  "triggers": ["今天练琴", "我练琴", "练琴打卡"],
+  "permissions": ["state"],
+  "example": "35 分钟 肖邦夜曲",
+  "tests": [{"input":"20 分钟 音阶","contains":"20 分钟"},{"input":"本周","contains":"本周"}]
+}

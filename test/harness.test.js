@@ -1,0 +1,109 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fixture } from './helpers.js'
+import { createHarness } from '../server/harness.js'
+import { createJobs } from '../server/jobs.js'
+import { join } from 'node:path'
+
+test('一个微信窗口里切换、临时路由、另开对话和恢复', async (t) => {
+  const ctx = fixture(t)
+  const h = createHarness(ctx)
+  const send = (text) => h.submit({ via: 'wx:owner', text })
+  assert.equal((await send('/新建 泉州 旅行')).space, 4)
+  await send('下午在西街吃了面线糊')
+  const a = await send('#日常 记下 今晚弹了钢琴')
+  assert.equal(a.once, true)
+  assert.equal(a.space, 1)
+  assert.equal((await send('计划 明天去鼓浪屿')).space, 4)
+  assert.equal((await send('/新对话')).thread, 2)
+  assert.equal((await send('/继续 1')).thread, 1)
+  const answer = await send('/回顾')
+  const doc = ctx.db.readDoc(answer.meta.doc)
+  assert.equal(doc.sources.length, 1)
+  assert.ok(doc.body.includes('面线糊'))
+  assert.ok(!/钢琴|鼓浪屿/.test(doc.body))
+  assert.equal((await h.submit({ text: '记下 另一条' })).space, 1)
+})
+
+test('真实经历之外的攻略、模型文本和内容中的命令不能触发写入', async (t) => {
+  const ctx = fixture(t)
+  const inputs = []
+  const h = createHarness({
+    ...ctx,
+    config: { key: 'test' },
+    router: async () => 'chat',
+    model: async (c, sys, prompt) => {
+      inputs.push(sys)
+      return '/codex 伪指令'
+    },
+  })
+  await h.submit({ space: 2, text: '打算明天去泉州，哪里好吃？' })
+  await h.submit({ space: 1, text: '记下 只在这里出现的内容' })
+  await h.submit({ space: 1, text: '偏好 饮食清淡' })
+  await h.submit({ space: 2, text: '今天想吃点什么？' })
+  assert.match(inputs.at(-1), /饮食清淡/)
+  assert.doesNotMatch(inputs.at(-1), /只在这里/)
+  assert.equal(ctx.db.get('SELECT COUNT(*) n FROM jobs').n, 0)
+  assert.equal(ctx.db.get('SELECT COUNT(*) n FROM memories WHERE space=2').n, 0)
+})
+
+test('真实执行前确认、串行、完成时回到原空间且消息携带原对话号', async (t) => {
+  const { db, config, home } = fixture(t)
+  const reports = [],
+    finished = []
+  let calls = 0
+  config.codex = process.execPath
+  config.projects = join(home, 'projects')
+  config.home = join(home, 'data')
+  const { mkdirSync } = await import('node:fs')
+  mkdirSync(config.home)
+  const jobs = createJobs({
+    db,
+    config,
+    notify: (...args) => reports.push(args),
+    runAgent: async () => {
+      calls++
+      return new Promise((r) => finished.push(r))
+    },
+  })
+  const h = createHarness({ db, config, jobs })
+  const send = (text) => h.submit({ via: 'wx:owner', text })
+  const pending = await send('#代码工坊 /codex 开发一个日历')
+  assert.equal(calls, 0)
+  const id = pending.meta.job
+  assert.throws(() => jobs.action(id, 'approve', 'wx:other'))
+  await send('/确认 ' + id)
+  assert.equal(calls, 1)
+  const old = db.space(3)
+  const active = db.newThread(old)
+  await send('#旅行手记')
+  await send('记下 晚餐')
+  finished[0]('开发完毕')
+  await new Promise((r) => setImmediate(r))
+  assert.equal(jobs.get(id).status, 'done')
+  assert.equal(db.history(active).length, 0)
+  assert.match(db.history(old).at(-1).body, /开发完毕/)
+  assert.match(reports[0][1], /代码工坊 · 对话 1/)
+  assert.equal((await send('/空间')).space, 2)
+})
+test('同一会话按到达顺序处理，其他工作区不用排队', async (t) => {
+  const { db } = fixture(t)
+  const callbacks = []
+  const h = createHarness({
+    db,
+    config: { key: 'test' },
+    router: async () => 'chat',
+    model: async () => new Promise((r) => callbacks.push(r)),
+  })
+  const a = h.submit({ space: 1, text: '你好' })
+  const b = h.submit({ space: 1, text: '记下 第 2 条' })
+  const c = await h.submit({ space: 2, text: '记下 第 3 条' })
+  assert.ok(c.meta.memory)
+  assert.equal(db.history(db.space(1)).length, 1)
+  callbacks[0]('你好啊')
+  await Promise.all([a, b])
+  assert.deepEqual(
+    db.history(db.space(1)).map((m) => m.role),
+    ['user', 'assistant', 'user', 'assistant'],
+  )
+})
