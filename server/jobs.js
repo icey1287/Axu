@@ -107,7 +107,7 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
   function previous(job) {
     return db.get(
       jobQuery +
-        "WHERE j.space=? AND j.thread=? AND j.agent=? AND j.cwd=? AND j.id<? AND d.external IS NOT NULL AND d.phase IN ('queued','started','opened') ORDER BY j.id DESC LIMIT 1",
+        "WHERE j.space=? AND j.thread=? AND j.agent=? AND j.cwd=? AND j.id<? AND d.external IS NOT NULL AND (d.phase IN ('queued','started','opened') OR (j.agent='agy' AND j.status='handed')) ORDER BY j.id DESC LIMIT 1",
       job.space,
       job.thread,
       job.agent,

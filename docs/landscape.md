@@ -1,8 +1,14 @@
-# 一个微信窗口，几件同时发生的事
+# 一台 Mac，几件同时发生的事
 
 2026 年 12 月 14 日调研 · 依据官方文档与项目作者的公开说明。下文的设计建议和验收场景不代表已实现的功能，也没有对各项目做长期稳定性测试。
 
 **已有多种方案能从微信给电脑派活。** 只想在手机上用 Codex，可以先试 [codex-weixin](https://github.com/XavierJiezou/codex-weixin)。要接多个聊天渠道、跑定时任务和控制浏览器，可以从 [OpenClaw](https://docs.openclaw.ai/) 开始。Axu 最值得验证的问题是，在同一个私聊里穿插旅行、找实习和写代码，一个月后还能否准确找回某段经历、某项决定和它的出处。
+
+## 这版选择
+
+优先做可常驻的 Mac 原生应用，微信作为可选入口。参考 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的插件化思路，将具体生活场景拆成可独立开发和试用的小工具。阿序的插件用自己的精简接口和 QuickJS 沙箱，目前不兼容 DSH 插件包。
+
+例如在旅行工作区说「帮我做个旅费插件」。桌面会话里留下开发记录，本地沙箱验证版本，批准后才读写这个工作区的账目。改了脚本后，旧版继续运行。试跑、授权和回退由原生应用统一处理。要评价这种方式是否有用，可以看下一次出现未预设的需求时，用户能否在一段对话中得到可反复使用的工具。
 
 ## 已有方案做到哪里
 
@@ -31,6 +37,6 @@
 ## 接入时容易忽略的限制
 
 - **微信消息。** [腾讯 iLink 客户端协议](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md)描述了扫码、长轮询游标和回复时的 `context_token`。出站长轮询不需要自建公网接收端。文档没有保证缺少有效上下文时仍可主动送达。任务完成和消息送达应分别记录。
-- **执行权限。** [Codex 非交互模式](https://developers.openai.com/codex/noninteractive/)支持只读及工作区写入。[Antigravity CLI](https://antigravity.google/docs/cli/headless/) 在工具权限被拒绝后仍可能正常退出。应核对实际产物和诊断信息，避免仅凭退出码声称完成。
-- **Mac 常驻。** [用户级 LaunchAgent](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)随登录会话运行，退出登录后会终止。[显示器关闭与电脑睡眠是不同的设置](https://support.apple.com/zh-cn/guide/mac-help/mchle41a6ccd/mac)。要持续接收任务，Mac 需要保持唤醒、联网且用户已登录。
+- **桌面历史。** [codex-bridge](https://github.com/sssn-tech/codex-bridge) 展示了将任务放入桌面会话的方式。阿序用线程、请求标识及历史偏移量匹配回执，不改桌面应用的数据库。[Antigravity Sidecar](https://antigravity.google/docs/sidecars/) 只负责桌面交接，接单后在原应用查看执行结果。
+- **Mac 常驻。** 阿序通过 [SMAppService](https://developer.apple.com/documentation/servicemanagement/smappservice) 提供可选登录项。[显示器关闭与电脑睡眠是不同的设置](https://support.apple.com/zh-cn/guide/mac-help/mchle41a6ccd/mac)。要持续接收任务，Mac 需要保持唤醒、联网且用户已登录。
 - **本机存储与远程推理。** 使用外部模型时，发给模型的消息和检索片段会离开 Mac。建议在调用前限定范围，默认不把原始照片、无关项目历史或凭据发送给模型。

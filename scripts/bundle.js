@@ -15,7 +15,7 @@ export async function bundle(target) {
     join(target, 'package.json'),
     JSON.stringify({ name: 'axu-core', type: 'module', private: true }),
   )
-  for (const file of ['plugins', 'bridge', 'server/schema.sql', 'docs/plugin-sdk.md']) cp(file)
+  for (const file of ['LICENSE', 'plugins', 'bridge', 'server/schema.sql', 'docs/plugin-sdk.md']) cp(file)
   cp('node_modules/@spotify/basic-pitch/model', 'model')
   const external = ['playwright-core', '@jitl/quickjs-wasmfile-release-asyncify', '@jitl/quickjs-ffi-types']
   for (const name of external) {
@@ -60,7 +60,7 @@ export async function bundle(target) {
       js: "import {createRequire as _axuRequire} from 'node:module';const require=_axuRequire(import.meta.url);",
     },
   })
-  const packages = new Set()
+  const packages = new Set(external.map((name) => join(root, 'node_modules', name)))
   for (const input of [...Object.keys(core.metafile.inputs), ...Object.keys(music.metafile.inputs)]) {
     if (!input.includes('node_modules/')) continue
     let path = dirname(join(root, input))

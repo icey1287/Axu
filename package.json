@@ -14,6 +14,7 @@
     "test": "node --test test/*.test.js",
     "test:mac": "node scripts/build.js --verify",
     "check:core": "node scripts/check-core.js",
+    "check:bundle": "node scripts/verify-release.js",
     "check:music": "node scripts/check-music.js",
     "check:models": "node scripts/probe.js",
     "check:context": "node scripts/probe-context.js",

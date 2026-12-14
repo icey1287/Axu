@@ -13,6 +13,7 @@ const env = process.env
 const desktopCLI = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
 const api = (address) => {
   const u = new URL(address)
+  if (u.username || u.password || u.search || u.hash) throw new Error('模型地址请勿包含凭据、参数或片段')
   if (
     u.protocol !== 'https:' &&
     !(u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname))
@@ -21,12 +22,21 @@ const api = (address) => {
   }
   return u.href.replace(/\/+$/, '')
 }
+const discovery = 'https://discovery-api.intern-ai.org.cn'
+const base = api(env.AXU_BASE || discovery + '/v1')
+const routerBase = api(env.AXU_ROUTER_BASE || base).replace(/\/v1$/, '')
+// Switching to a different provider must never send its key to the old
+// decision service. A shared key is only valid on the very same origin.
+const sharedOrigin = new URL(base).origin === new URL(routerBase).origin
+const router = sharedOrigin
+  ? (env.AXU_ROUTER ?? (new URL(base).origin === discovery ? 'intern-decision-4b' : ''))
+  : ''
 export const config = {
   key: env.AXU_API_KEY || '',
-  base: api(env.AXU_BASE || 'https://discovery-api.intern-ai.org.cn/v1'),
+  base,
   model: env.AXU_MODEL || 'deepseek-v4.1-flash-1017',
-  router: env.AXU_ROUTER ?? 'intern-decision-4b',
-  routerBase: api(env.AXU_ROUTER_BASE || 'https://discovery-api.intern-ai.org.cn').replace(/\/v1$/, ''),
+  router,
+  routerBase,
   home: resolve(root, env.AXU_HOME || library),
   settingsFile: file,
   chrome: env.AXU_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',

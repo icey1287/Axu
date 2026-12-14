@@ -1,0 +1,24 @@
+name: Local checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+          cache: npm
+      - run: npm ci --no-audit
+      - run: npm test
+      - run: npm run build
+      - run: npm run check:bundle
+      - run: python3 -B -c 'import sys; sys.path.insert(0, "Axu.app/Contents/Resources/Core/bridge"); import desktop'
