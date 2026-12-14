@@ -342,5 +342,8 @@ struct PluginReview: View {
                 }
             }
         }.disabled(running)
+            #if AXU_DEMO
+                .onReceive(demoPluginAction) { op in run(op) }
+            #endif
     }
 }

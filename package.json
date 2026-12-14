@@ -14,6 +14,7 @@
     "install:mac": "node scripts/install.js",
     "test": "node --test test/*.test.js",
     "test:mac": "node scripts/build.js --verify",
+    "demo": "node scripts/demos/weixin.js && node scripts/build.js --demo && .build/render-demos",
     "check:core": "node scripts/check-core.js",
     "check:bundle": "node scripts/verify-release.js",
     "check:music": "node scripts/check-music.js",
@@ -23,7 +24,7 @@
     "check:plugin": "node scripts/probe-plugin.js",
     "connect:antigravity": "node scripts/antigravity.js",
     "format": "prettier --write server/*.js scripts/*.js test/*.js",
-    "format:mac": "xcrun swift-format format --in-place --parallel macos/*.swift scripts/*.swift"
+    "format:mac": "xcrun swift-format format --in-place --parallel macos/*.swift scripts/*.swift scripts/demos/*.swift"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "2.0.96",

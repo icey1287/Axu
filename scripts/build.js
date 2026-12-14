@@ -18,7 +18,8 @@ import { embedNode, releasePath, swiftArch } from './runtime.js'
 if (process.platform !== 'darwin') throw Error('需在 macOS 上构建')
 const root = fileURLToPath(new URL('../', import.meta.url))
 process.chdir(root)
-const verify = process.argv.includes('--verify')
+const demo = process.argv.includes('--demo')
+const verify = demo || process.argv.includes('--verify')
 const distribution = process.argv.find((arg) => arg.startsWith('--dist='))?.split('=')[1]
 const arch = distribution || process.arch
 if (distribution && verify) throw Error('验收包不可发布')
@@ -97,6 +98,10 @@ try {
     .filter((p) => p.endsWith('.swift'))
     .sort()
     .map((p) => join('macos', p))
+  if (demo) {
+    sources.splice(sources.indexOf('macos/Verify.swift'), 1, 'scripts/demos/record.swift')
+    run('/usr/bin/xcrun', [...common, 'scripts/demos/render.swift', '-o', '.build/render-demos'])
+  }
   const flags = verify
     ? ['-D', 'AXU_CHECK', '-Onone', '-whole-module-optimization']
     : ['-Osize', '-whole-module-optimization']
@@ -106,6 +111,7 @@ try {
     '-swift-version',
     '5',
     ...flags,
+    ...(demo ? ['-D', 'AXU_DEMO'] : []),
     ...sources,
     '-o',
     join(bin, 'Axu'),
@@ -128,11 +134,13 @@ try {
 } finally {
   rmSync(temp, { recursive: true, force: true })
 }
-if (verify) {
+if (verify && !demo) {
   run(process.execPath, ['scripts/check-core.js', join(target, 'Contents/Resources/Core/server/main.js')])
   run(process.execPath, ['scripts/check-music.js', join(target, 'Contents/Resources/Core/server/pitch.js')])
+}
+if (verify) {
   run(join(target, 'Contents/MacOS/Axu'), [], {
     timeout: 120000,
-    env: { ...process.env, AXU_CHECK_DIR: join(root, '.build', 'Visuals') },
+    env: { ...process.env, AXU_CHECK_DIR: join(root, '.build', demo ? 'Demos' : 'Visuals') },
   })
 }
