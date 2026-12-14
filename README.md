@@ -48,7 +48,7 @@
 
 那几天你正打算去海边住一住。我们查了船期，商量了在哪儿看日出。你嫌路上记账麻烦，问能不能往微信里随手发几个字，回来再算。
 
-我把你的意思写下来，等你点了头，交给同住在这台电脑里的 Codex。临走那晚，我们拿一杯并没有喝过的咖啡，试了试新做的账本。
+我把你的意思写下来，等你点了头，交给同住在这台电脑里的 Codex。临走那晚，我们在 Mac 上拿一杯并没有喝过的咖啡，试了试新做的账本。
 
 第二天，你从码头发来两笔开销。船票，二十八块五。咖啡，十八块。
 
@@ -86,27 +86,29 @@
 
 ---
 
-<p align="center"><a href="https://github.com/icey1287/Axu/releases/download/v1.0.0/Axu-1.0.0-macOS-arm64.dmg"><strong>下载阿序</strong></a>　·　<a href="docs/guide.md">使用手册</a>　·　<a href="https://github.com/icey1287/Axu/releases/tag/v1.0.0">发行说明</a>　·　<a href="docs/plugin-sdk.md">写一个插件</a></p>
+<p align="center"><a href="https://github.com/icey1287/Axu/releases/download/v1.1.0/Axu-1.1.0-macOS-arm64.dmg"><strong>下载阿序</strong></a>　·　<a href="docs/guide.md">使用手册</a>　·　<a href="https://github.com/icey1287/Axu/releases/tag/v1.1.0">发行说明</a>　·　<a href="docs/plugin-sdk.md">写一个插件</a></p>
 
 <p align="center"><sub>Apple Silicon · macOS 14+ · <a href="LICENSE">MIT</a> · <a href="CONTRIBUTING.md">从源码构建</a></sub></p>
 
 ## 演示
 
-阿序是常驻 Mac 菜单栏的个人助理。可以在电脑上直接用，也可以接入微信。想试试故事里的用法，先拿走这本[小账本](https://github.com/icey1287/Axu/releases/download/v1.0.0/travel-expenses.zip)，再看[微信里的五条消息](docs/guide.md#用微信试一次)。
+阿序是常驻 Mac 菜单栏的个人助理。第一次见面，选一个已经登录的 Agent 就能聊。也可以用自己的模型 API、本地模型，或先离线记事。[选一种聊天方式](docs/guide.md#选一种聊天方式)
+
+想试试故事里的用法，先拿走这本[小账本](https://github.com/icey1287/Axu/releases/download/v1.1.0/travel-expenses.zip)，再看[微信里的五条消息](docs/guide.md#用微信试一次)。
 
 ![在微信里记船票和咖啡，顺手记下练琴的三十五分钟，再接着算旅费。](docs/demos/weixin.gif)
 
 <details>
-<summary>那杯没喝过的咖啡，是怎么记上去的？</summary>
+<summary>还没有账本，能在微信里请阿序做一个吗？</summary>
 
-![微信派工演示。确认需求，检查返回的插件，试记一杯咖啡，启用后记下船票。](docs/demos/handoff.gif)
+![在微信里说出需求，交给 Codex Desktop。阿序检查完账本，回一句“好”就能启用，接着记下船票。](docs/demos/handoff.gif)
 
 </details>
 
 <details>
-<summary>Codex Desktop 写好插件以后，怎么在 Mac 上试一试？</summary>
+<summary>那杯没喝过的咖啡，是怎么记上去的？</summary>
 
-![在 Mac 上查看插件权限、隔离试跑、执行六个测试，确认后启用。](docs/demos/plugins.gif)
+![在 Mac 上试记一杯咖啡，看看六个测试的结果。启用后，账本里只有船票一笔。](docs/demos/plugins.gif)
 
 </details>
 

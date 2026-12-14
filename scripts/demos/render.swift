@@ -181,7 +181,7 @@ extension Canvas {
     func summary(_ step: Int) {
         let turn = turns[step]
         let headlines = ["买了一张船票。", "等船时喝了杯咖啡。", "今天还弹了会儿琴。", "这趟花了多少钱？"]
-        let notes = ["发给阿序，Mac 上的旅行账本就多了一笔。", "插件自动分好类，合计精确到分。", "用 #日常 临时切换，这条只写进练琴日历。", "下一句仍在「海边两日」，不用重新说明。"]
+        let notes = ["发给阿序，Mac 上的旅行账本就多了一笔。", "插件自动分好类，合计精确到分。", "说一句「记在日常」，这条就只进练琴日历。", "下一句仍在「海边两日」，不用重新说明。"]
         header(headlines[step], notes[step])
         let edge = rgb(0xE1E5DB)
         box(48, 267, 520, 202, 19, .white, border: step == 2 ? edge : rgb(0xF2C4A0))
@@ -351,16 +351,18 @@ func handoff() throws {
     let data = try Data(contentsOf: input.appendingPathComponent("handoff.json"))
     let messages = try JSONDecoder().decode([Message].self, from: data)
     let items = messages.map { Balloon($0.mine, $0.text) }
-    let titles = ["想要一个新功能。", "请桌面帮忙写。", "先看看能不能用。", "试记一杯咖啡。", "启用后，记第一笔。"]
-    let notes = ["在微信里说说，你需要什么工具。", "确认这张任务单，阿序才会派工。", "收到候选版本，查看权限和测试结果。", "在空账本里记一杯咖啡，试算后不留记录。", "发出启用指令，新插件就能记账了。"]
-    let names = ["说出需求", "由 Codex Desktop 开发", "在 Mac 上检查", "隔离试跑", "启用插件"]
+    let titles = ["想要一个新功能。", "让 Codex 来写。", "账本做好了。", "回一句「好」。", "记下第一笔。"]
+    let notes = [
+        "这趟出门，想在微信里随手记账。", "点个头，桌面上的 Codex 就开始写了。", "阿序自动试了一遍，告诉你账本会用到什么。", "启用了。以后就在这里记账。", "船票二十八块五，算在交通里。",
+    ]
+    let names = ["说出需求", "交给 Codex Desktop", "自动检查", "启用旅行记账", "记下船票"]
     let details = [
-        "旅行记账，自动分类，支持撤销", "本段演示回放仓库中的示例代码", "6 个用例通过  ·  仅申请独立存储", "餐饮  ¥18.00  ·  实际写入 0 笔",
-        "交通  ¥28.50  ·  实际写入 1 笔",
+        "旅行记账，自动分类，支持撤销", "演示中使用仓库里的示例代码", "6 项检查通过  ·  只用自己的存储空间", "往后可以在微信和 Mac 上用",
+        "交通  ¥28.50  ·  共 1 笔",
     ]
     var film = try Film("handoff", 1100, 736)
     func frame(_ cs: Int, _ n: Int, _ draft: String = "", _ t: CGFloat = 1, _ tap: Bool = false) throws {
-        let step = [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4][n]
+        let step = [0, 0, 0, 1, 1, 2, 3, 3, 4, 4][n]
         try film.frame(cs) { c in
             c.header(titles[step], notes[step])
             c.mobile(n, draft, t, tap, items)
@@ -369,7 +371,7 @@ func handoff() throws {
                 let y = CGFloat(300 + i * 71)
                 let current = i == step
                 let tint = current ? orange : i < step ? leaf : rgb(0x909B91)
-                let checked = i < step || n == 11
+                let checked = i < step || n == items.count
                 if current { c.box(58, y - 34, 500, 68, 13, rgb(0xFFF2E6)) }
                 if i < 4 { c.line([(98, y + 17), (98, y + 54)], 1.7, rgb(0xE1E5DC)) }
                 c.box(81, y - 17, 34, 34, 17, checked ? leaf : current ? orange : rgb(0xF0F1ED))
@@ -379,11 +381,13 @@ func handoff() throws {
                     c.text(String(i + 1), 98, y - 11, 16, current ? .white : tint, .semibold, align: .center)
                 }
                 c.text(names[i], 135, y - 24, 18, i <= step ? ink : quiet, .semibold)
-                let msg = (i == 4 && n < 11) ? "已启用，等你记下第一笔" : details[i]
+                let msg = (i == 4 && n < items.count) ? "船票 28.5 元" : details[i]
                 if i <= step {
                     c.text(msg, 135, y + 4, 15, tint)
                 } else {
-                    c.text(["", "", "核对权限与测试结果", "先用临时数据验证", "由你确认后才生效"][i], 135, y + 4, 15, tint)
+                    c.text(
+                        ["旅行记账，自动分类，支持撤销", "在桌面里可以接着改", "插件写好后，阿序会自动检查", "说声「好」就能用", "试着发一笔开销"][i], 135, y + 4, 15,
+                        tint)
                 }
             }
             c.symbol("desktopcomputer", 63, 682, 19, quiet)
@@ -399,7 +403,7 @@ func handoff() throws {
             try frame(12, i, msg.text, 1, true)
         }
         for p: CGFloat in [0.08, 0.23, 0.45, 0.67, 0.85, 0.96, 1] {
-            let hold = [0, 300, 36, 120, 280, 32, 232, 36, 184, 36, 268][i]
+            let hold = [0, 240, 36, 116, 284, 36, 170, 36, 298][i]
             try frame(p == 1 ? hold : 8, i + 1, "", p)
         }
     }
@@ -487,10 +491,10 @@ func native(_ name: String, _ labels: [String], _ cuts: [Cut]) throws {
     try film.encode()
 }
 
-let requestCuts = [Cut("home", 0, 112, 343, 646), Cut("idea", 0, 48)] + typing("request", 0, 7)
+let requestCuts = [Cut("home", 0, 112, 343, 680), Cut("idea", 0, 48)] + typing("request", 0, 7)
 let reviewCuts = [
-    Cut("library", 1, 92, 545, 479), Cut("review", 1, 112, 746, 475),
-    Cut("preview", 1, 116, 379, 355), Cut("tested", 1, 160, 737, 618),
+    Cut("library", 1, 92, 545, 479), Cut("review", 1, 112, 738, 486),
+    Cut("preview", 1, 116, 385, 375), Cut("tested", 1, 160, 745, 615),
 ]
 let enableCuts = [Cut("enabled", 2, 88, 294, 479), Cut("use", 2, 32)] + typing("money", 2, 4)
 try native(

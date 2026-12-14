@@ -3,6 +3,7 @@
 import AppKit
 import Combine
 
+@MainActor var demoCompletedAction = ""
 let demoPluginAction = PassthroughSubject<String, Never>()
 
 @MainActor
@@ -20,6 +21,18 @@ func verifyDesktop(_ app: AxuDelegate) async {
             try await pause(100)
         }
         throw AxuError("演示进程没有就绪")
+    }
+    func pluginAction(_ name: String) async throws {
+        demoCompletedAction = ""
+        demoPluginAction.send(name)
+        for _ in 0..<400 {
+            try await pause(80)
+            if demoCompletedAction == name {
+                if name != "enable" && !ws.notice.isEmpty { throw AxuError(ws.notice) }
+                return
+            }
+        }
+        throw AxuError("没有等到插件操作完成 " + name)
     }
     func shot(_ key: String, _ wait: Int = 260) async throws {
         try await pause(wait)
@@ -43,6 +56,7 @@ func verifyDesktop(_ app: AxuDelegate) async {
     do {
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         try await ready()
+        ws.present(nil)
         guard ws.snapshot?.system.hasKey == false, ws.snapshot?.weixin.connected == false,
             ws.snapshot?.history.isEmpty == true
         else { throw AxuError("演示必须使用空白测试库") }
@@ -64,19 +78,20 @@ func verifyDesktop(_ app: AxuDelegate) async {
         try await shot("library")
         ws.present(.plugin(sample.slug))
         try await shot("review")
-        demoPluginAction.send("preview")
-        try await shot("preview", 630)
-        demoPluginAction.send("test")
-        try await shot("tested", 1050)
-        demoPluginAction.send("enable")
-        try await pause(840)
+        try await pluginAction("preview")
+        try await shot("preview")
+        try await pluginAction("test")
+        try await shot("tested")
+        try await pluginAction("enable")
         try await ws.sync()
-        guard ws.snapshot!.enabled.contains(where: { $0.slug == sample.slug }) else { throw AxuError("试用出错") }
+        guard ws.snapshot!.enabled.contains(where: { $0.slug == sample.slug }) else {
+            throw AxuError("启用出错 " + ws.notice)
+        }
         try await shot("enabled")
         ws.notice = ""
-        ws.insert("/旅费 ")
+        ws.insert("记一笔，")
         try await shot("use")
-        try await draft("money", ["28", ".50 ", "船", "票"])
+        try await draft("money", ["船", "票 ", "28.5", " 元"])
         ws.send()
         try await ready()
         try await shot("paid")
@@ -100,7 +115,7 @@ func verifyDesktop(_ app: AxuDelegate) async {
         try await shot("memories")
         ws.present(.recap)
         try await shot("recap")
-        ws.send(Draft(text: "/回顾"), openDoc: true)
+        ws.send(Draft(text: "把这次旅行整理成一本回忆册"), openDoc: true)
         try await ready()
         try await shot("book", 650)
         guard case .reader(let id) = ws.panel else { throw AxuError("没有生成回忆册") }

@@ -10,6 +10,16 @@
 
 例如在旅行工作区说「帮我做个旅费插件」。桌面会话里留下开发记录，本地沙箱验证版本，批准后才读写这个工作区的账目。改了脚本后，旧版继续运行。试跑、授权和回退由原生应用统一处理。要评价这种方式是否有用，可以看下一次出现未预设的需求时，用户能否在一段对话中得到可反复使用的工具。
 
+## 同一个账号，两种会话
+
+[Orca 的原生对话方案](https://orca.dev/docs/agents/native-chat)和 [Orca 的 DSH 启动实现](https://github.com/stablyai/orca/blob/main/src/main/dsh/dsh-acp-launch-spec.ts)给了我们一个具体的切入点。把界面、对话状态和工具进程分开，就可以在自己的聊天界面里接收结构化事件，也可以决定哪些请求根本不交给工具。
+
+阿序用 SQLite 保留对话。微信和 Mac 的消息经过相同的处理逻辑。每次普通问答从当前范围组装一次上下文，按需打开一个独立的临时进程，结束后清理。代价是启动有延迟，好处是换工具、切工作区、临时单问时不用依赖任何一个工具的历史语义。
+
+- [Codex App Server](https://developers.openai.com/codex/app-server/) 用标准输入输出收发请求，检查登录和可选模型。日常问答创建只读临时线程。用户另行确认的工程任务，走[桌面桥](../bridge/README.md)，在 Desktop 里留下一段能打开的开发历史。
+- [DeepSeek Harness ACP](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/acp/acp) 与 [Antigravity ACP](https://antigravity.google/docs/cli/acp/) 通过 [ACP TypeScript SDK](https://github.com/agentclientprotocol/typescript-sdk) 通信。DSH 使用临时会话目录，区分工具账号与 API 路由。Antigravity 的后台对话与 [Desktop Sidecar](https://antigravity.google/docs/sidecars/) 是两条不同的连接，受地区限制，尚未在真实账号上验证。
+- 兼容 API 与回环地址上的本地模型复用 AI SDK。独立意图判断默认关闭。计划任务、插件激活和桌面派工都由阿序执行，模型生成的一句「确认」不产生授权。
+
 ## 已有方案做到哪里
 
 | 方案 | 公开资料可确认的能力 | 对 Axu 的启发 |
