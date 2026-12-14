@@ -86,7 +86,7 @@
 
 ---
 
-<p align="center"><a href="https://github.com/icey1287/Axu/releases/download/v1.1.0/Axu-1.1.0-macOS-arm64.dmg"><strong>下载阿序</strong></a>　·　<a href="docs/guide.md">使用手册</a>　·　<a href="https://github.com/icey1287/Axu/releases/tag/v1.1.0">发行说明</a>　·　<a href="docs/plugin-sdk.md">写一个插件</a></p>
+<p align="center"><a href="https://github.com/icey1287/Axu/releases/download/v1.0.0/Axu-1.0.0-macOS-arm64.dmg"><strong>下载阿序</strong></a>　·　<a href="docs/guide.md">使用手册</a>　·　<a href="https://github.com/icey1287/Axu/releases/tag/v1.0.0">发行说明</a>　·　<a href="docs/plugin-sdk.md">写一个插件</a></p>
 
 <p align="center"><sub>Apple Silicon · macOS 14+ · <a href="LICENSE">MIT</a> · <a href="CONTRIBUTING.md">从源码构建</a></sub></p>
 
@@ -94,7 +94,9 @@
 
 阿序是常驻 Mac 菜单栏的个人助理。第一次见面，选一个已经登录的 Agent 就能聊。也可以用自己的模型 API、本地模型，或先离线记事。[选一种聊天方式](docs/guide.md#选一种聊天方式)
 
-想试试故事里的用法，先拿走这本[小账本](https://github.com/icey1287/Axu/releases/download/v1.1.0/travel-expenses.zip)，再看[微信里的五条消息](docs/guide.md#用微信试一次)。
+人在外头，也可以在微信上问「下载里最近的三份 PDF 是哪些？」等我列出来，再问「第二份里说下节课要带什么？」[查网页，也查这台 Mac](docs/guide.md#查网页也查这台-mac)
+
+想试试故事里的用法，先拿走这本[小账本](https://github.com/icey1287/Axu/releases/download/v1.0.0/travel-expenses.zip)，再看[微信里的五条消息](docs/guide.md#用微信试一次)。
 
 ![在微信里记船票和咖啡，顺手记下练琴的三十五分钟，再接着算旅费。](docs/demos/weixin.gif)
 

@@ -12,6 +12,12 @@
 
 比如，你在旅行工作区说「帮我做个旅费插件」。确认后，Codex Desktop 会留下开发记录，阿序在本机试跑插件。等你启用它，才开始往这个工作区的账本里记账。后来想加上按天统计，也可以接着说。新版启用前，原来的账本照常工作。
 
+## 从找到文件到读完文件
+
+「讲义里说要带什么？」有时要先查下载目录，找到讲义，再提取 PDF 文字。参考 [DeepSeek Harness 的工具注册方式](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/core/tools) 和 [Pi 的执行循环](https://github.com/earendil-works/pi/blob/main/packages/agent/src/agent-loop.ts)，阿序按这一轮允许使用的范围提供工具，执行后把结果或出错原因交给模型，再决定下一步。
+
+多步调用复用 [AI SDK](https://github.com/vercel/ai) 的 `ToolLoopAgent`。兼容接口使用原生工具调用，文字后端通过一个适配器提出结构化请求。两条路径共用[工具定义](../server/assistant-tools.js)和参数检查。微信与 Mac 保存最终回复和实际来源，文件序号取自同一入口刚刚展示的列表。打开应用或在访达中定位，由用户的明确请求触发。
+
 ## 同一个账号，两种会话
 
 [Orca 的原生对话方案](https://orca.dev/docs/agents/native-chat)和 [Orca 的 DSH 启动实现](https://github.com/stablyai/orca/blob/main/src/main/dsh/dsh-acp-launch-spec.ts)给了我们一个具体的切入点。把界面、对话状态和工具进程分开，就可以在自己的聊天界面里接收结构化事件，也可以决定哪些请求根本不交给工具。

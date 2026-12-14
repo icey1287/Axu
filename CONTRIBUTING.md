@@ -11,6 +11,7 @@
 | [macos/Axu.swift](macos/Axu.swift) · [CoreLink](macos/CoreLink.swift) · [Workspace](macos/Workspace.swift) | AppKit 窗口和菜单栏、原生交互、子进程生命周期、按会话刷新 |
 | [main](server/main.js) · [controller](server/controller.js) | 单实例锁、私有标准输入输出管道和类型校验 |
 | [harness](server/harness.js) · [context](server/context.js) · [store](server/store.js) | 指令与意图、按会话排队、检索、记录和本地存储 |
+| [工具注册](server/assistant-tools.js) · [文字后端](server/text-model.js) · [本机访问](server/mac.js) | 按对话提供工具、复用 AI SDK 分步执行、保留真实的文件和网页来源 |
 | [plugins](server/plugins.js) · [sandbox](server/sandbox.js) | 内容指纹、版本快照、权限检查、隔离试跑、成功后统一提交 |
 | [对话设置](server/model-settings.js) · [后台 Agent](server/chat-agents.js) | 每个角色按完整服务地址保存凭据，封装 Codex App Server、DSH 和 Antigravity ACP |
 | [本地说法](server/language.js) · [追问](server/followups.js) | 工作区与话题、定时任务、派工与插件确认，后续回答只关联当前入口的有效问题 |
@@ -24,7 +25,9 @@
 
 先看[后台适配器注册表](server/chat-agents.js)和[协议测试示例](test/fixtures/chat-peer.mjs)。新工具需要实现安装检测、状态与可选模型查询、单轮文字会话、增量输出和中断。支持 ACP 的工具优先复用 [ACP 适配器](server/acp-chat.js)。需要新协议时，参考 [Codex App Server](server/codex-chat.js)。注册表决定主对话下拉列表和可保存的后端。
 
-用新的临时目录运行每次交流。只允许读取该工具自己的登录配置，限制写入和子进程，拒绝工具请求，取消或关机时收尾。不要把 API 密钥复制给 Agent。工具协议无法约束的行为要在进程边界补足。编写针对真实协议事件的测试，检查切换后的记忆、仅本条、退出清理、权限和异常状态。添加支持时，不要改动桌面派工的历史或权限约定。
+需要使用阿序已有的查询能力时，让适配器返回结构化请求。工具定义和结果由阿序管理，新增工具要同时覆盖原生调用、文字请求、取消和关闭开关的测试。
+
+用新的临时目录运行每次交流。只允许读取该工具自己的登录配置，限制写入和子进程，拒绝后台编程工具自行发起的系统操作，取消或关机时收尾。不要把 API 密钥复制给 Agent。工具协议无法约束的行为要在进程边界补足。编写针对真实协议事件的测试，检查切换后的记忆、仅本条、退出清理、权限和异常状态。添加支持时，不要改动桌面派工的历史或权限约定。
 
 ## 本地验证
 
@@ -54,7 +57,7 @@ npm run test:mac
 | `npm run check:models` | 对配置的对话模型和意图模型发最短测试请求 |
 | `npm run check:chat` | 使用现有 Codex 登录和临时数据库发送一条固定短句，验证首次设置、流式回答与无桌面任务。会使用 Codex 额度 |
 | `npm run check:context` | 临时库中使用合成记录，检查偏好、文档工具与回忆册 |
-| `node scripts/check-core.js Axu.app/Contents/Resources/Core/server/main.js --model --web` | 验证打包后的流式对话和文档检索，使用隔离 Chrome 读取 example.com。两个开关可分开用 |
+| `node scripts/check-core.js Axu.app/Contents/Resources/Core/server/main.js --model --web` | 验证打包后的流式对话和文档检索，检查联网并读取一份公开网页。两个开关可分开用 |
 | `npm run check:agent` | 在 Codex Desktop 创建持久会话，检查两轮接续 |
 | `npm run check:plugin` | 在 Codex Desktop 开发示例插件，在临时库试跑。候选源码会留在用户插件目录 |
 
@@ -72,7 +75,7 @@ npm run release:mac
 
 发行脚本从 [Node.js 官方分发目录](https://nodejs.org/dist/v24.24.0/) 取得 macOS arm64 运行时，核对归档 SHA-256、可执行文件架构和 Node.js Foundation 代码签名，复制原始可执行文件和许可。升级运行时要一起更新 [固定版本与校验值](scripts/runtime.js)。
 
-脚本在独立目录生成应用，签名后制作拖放安装镜像，依次检查校验和、只读挂载、应用签名、版本、文件一致性和应用内运行时。插件、回忆册、工作区和 MIDI 验收使用临时数据。将 `dist/v版本号` 下本轮验证的 DMG 和示例插件包附到对应 GitHub Release。阿序本身使用本地临时签名，发布说明须标明未做 Apple 公证。不要上传开发目录、个人配置或本地数据库。
+脚本在独立目录生成应用，签名后制作拖放安装镜像，依次检查校验和、只读挂载、应用签名、版本、文件一致性和应用内运行时。插件、回忆册、工作区和 MIDI 验收使用临时数据。在本机安装已验证的自带运行时版本可用 `npm run install:mac -- --dist --open`，更新前请完全退出旧版。将 `dist/v版本号` 下本轮验证的 DMG 和示例插件包附到对应 GitHub Release。阿序本身使用本地临时签名，发布说明须标明未做 Apple 公证。不要上传开发目录、个人配置或本地数据库。
 
 ## 重新生成 README 动图
 
