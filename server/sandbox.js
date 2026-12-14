@@ -1,11 +1,12 @@
-import { newAsyncContext } from 'quickjs-emscripten'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { need, UserError, safeError } from './errors.js'
 
 // A separate worker owns one WASM instance and a time/memory bounded JS heap.
 // The host responds to plain JSON RPC only. Never import extension code in Node.
 async function isolate({ code, input }) {
-  const vm = await newAsyncContext()
+  const { newQuickJSAsyncWASMModuleFromVariant } = await import('quickjs-emscripten-core')
+  const { default: variant } = await import('@jitl/quickjs-wasmfile-release-asyncify')
+  const vm = (await newQuickJSAsyncWASMModuleFromVariant(variant)).newContext()
   vm.runtime.setMemoryLimit(16 * 1024 * 1024)
   vm.runtime.setMaxStackSize(320 * 1024)
   let ticks = 0
@@ -47,7 +48,7 @@ if (!isMainThread && workerData?.type === 'axu-v1') {
 }
 export async function runIsolated(code, input, call, signal) {
   signal?.throwIfAborted()
-  const worker = new Worker(new URL(import.meta.url), {
+  const worker = new Worker(new URL('./sandbox.js', import.meta.url), {
     workerData: { type: 'axu-v1', input, code },
     env: {},
     execArgv: [],

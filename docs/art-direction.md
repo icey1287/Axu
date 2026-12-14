@@ -1,0 +1,18 @@
+# 阿序的两组插画
+
+使用内置 imagegen 工具生成，重新编码为 WebP 供本地界面使用。
+
+## [海岸欢迎图](../art/coast.webp)
+
+Use case: illustration-story. Create an original beautiful panoramic editorial illustration for the welcome page of a quiet personal journaling application. Ultra-wide horizontal 3:1 ratio. No lettering, no UI, no logos.
+A Japanese seaside in the spring. The entire left 40 percent of the canvas is completely blank warm ivory (#fcfbf8) paper, intentional negative space for future copy. The empty background flows seamlessly into an elegant airy cut-out landscape to the RIGHT side. Very far right rolling olive-green coastal grassy bluffs and wild flowers, a tiny cream lighthouse with a vermilion cap on a distant headland, a few houses with terracotta roofs, layered desaturated teal mountain silhouettes, a calm glistening pale blue turquoise bay with one little white sailboat and three tiny flying gulls. Perched in the right foreground at x=72%, y=62%, a charming distinctive small plush vivid burnt-orange round, softly scalloped SUN creature with two little black ink eyes, very short stubby feet and a tiny forest green backpack looking out to sea from the grass. Small, friendly, simple silhouette, iconic. A blue sky washes into warm ivory paper on the left and at the top. The landscape MUST have irregular organic edges softly dissolving into ivory paper, no rectangular hard edges, not framed. The panoramic artwork feels like a handcrafted travel postcard from a sophisticated illustrated book.
+Gouache and colored pencil shapes with subtle analog risograph grain on warm off-white fine art paper, clear silhouettes and natural flat colors, delicate textured details. Quiet, sunlit, airy, nostalgic midcentury Japanese graphic design, special and refined. The landscape runs along the lower right, top quarter near-blank cream sky. A restrained palette of muted olive greens, fresh blue-greens, robin egg blue water, navy details and tiny accents of bright vermilion-orange. No text anywhere, no borders or frames, no typography, no shadows, no 3D rendering or photorealism.
+
+## [场景小图](../art/tools.webp)
+
+Use case: illustration-story. Create a long horizontal sprite sheet on pure white #FFFFFF paper. 3:1 ratio. FOUR separate standalone small gouache spot illustrations in one row. Each icon is centered on its OWN invisible equal-width quarter of the sheet, with white gaps around, equal scale, unconnected. Nothing cropped. No labels, lettering, frames or shadows.
+At 12.5% across: a nostalgic muted teal and black compact retro film camera in three-quarter view with a little vermilion wrist strap and a small instant snapshot of green mountains tucked behind it.
+At 37.5% across: moss green binoculars with navy lenses with a small folded cream newspaper with blue lines partially tucked under them, no legible letters.
+At 62.5% across: a charming open periwinkle blue laptop, behind it a small orange star sparkle, two white angle brackets and a slash on its dark navy screen suggesting programming.
+At 87.5% across: a tiny honey-brown upright piano with visible black and ivory keys, tiny floating musical notes.
+All four illustrations are separate, balanced and completely inside their quarters, centered at y=50%, each fills only about 65 percent of its column width. They are equally sized with air in between. Sophisticated Japanese traveler's journal spot illustrations with opaque flat gouache shapes, subtle grain, small colored pencil details, rough organic edges. Whimsical but tasteful, soft muted earthy watercolor palette navy, moss, burnt orange, ivory and teal. Pure white background. No people, no letters, no captions, no other objects or overlap.

@@ -33,7 +33,7 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
     db.pref('project.' + s.id, path)
     return pathFor(s)
   }
-  function create(s, agent, prompt, via = 'web', plugin = null) {
+  function create(s, agent, prompt, via = 'mac', plugin = null) {
     need(['codex', 'agy'].includes(agent), '不支持的执行器')
     if (!runAgent) {
       if (agent === 'codex')
@@ -138,7 +138,7 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
         mkdirSync(job.cwd, { recursive: true, mode: 0o700 })
       need(projectFolder(c, job.cwd) === job.cwd, '目录发生变化，需要重新确认')
       const scope = db.space(job.space)
-      if(job.plugin&&!observe) db.pref('buildBase.'+job.id,plugins.fingerprint(job.plugin))
+      if (job.plugin && !observe) db.pref('buildBase.' + job.id, plugins.fingerprint(job.plugin))
       const title = '[阿序 / ' + scope.name + '] ' + job.prompt.replace(/\s+/g, ' ').slice(0, 44)
       const instruction = job.plugin
         ? plugins.brief(job.plugin, job.prompt)
@@ -159,8 +159,8 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
         typeof response === 'string' ? { status: 'done', result: response } : response
       let text = result
       if (job.plugin && status === 'done') {
-        text = await plugins.stage(job.plugin,result,db.pref('buildBase.'+job.id))
-        db.pref('buildBase.'+job.id,null)
+        text = await plugins.stage(job.plugin, result, db.pref('buildBase.' + job.id))
+        db.pref('buildBase.' + job.id, null)
       }
       write(job, status, text)
     } catch (e) {
@@ -172,10 +172,10 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
       if (!closed) queueMicrotask(pump)
     }
   }
-  function action(id, op, via = 'web') {
+  function action(id, op, via = 'mac') {
     const job = get(id)
     need(
-      via === 'web' || (job.via === via && (job.plugin || !db.pref('project.' + job.space))),
+      via === 'mac' || (job.via === via && (job.plugin || !db.pref('project.' + job.space))),
       '绑定已有项目的任务或其他入口发起的任务，请在 Mac 上操作。',
       403,
     )

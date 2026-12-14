@@ -1,6 +1,3 @@
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
-import { generateText, stepCountIs } from 'ai'
-
 // Only read tools are exposed to the model. Scheduling, writes and agent execution
 // are dispatched from explicit user actions in the harness.
 export async function complete(
@@ -10,6 +7,10 @@ export async function complete(
   { tools, signal, max = 2200, history = [], onStepFinish } = {},
 ) {
   if (!c.key) throw new Error('未配置模型')
+  const [{ createOpenAICompatible }, { generateText, stepCountIs }] = await Promise.all([
+    import('@ai-sdk/openai-compatible'),
+    import('ai'),
+  ])
   const provider = createOpenAICompatible({
     name: 'axu',
     baseURL: c.base,

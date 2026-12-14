@@ -1,4 +1,3 @@
-import { chromium } from 'playwright-core'
 import { XMLParser } from 'fast-xml-parser'
 import { childEnvironment, executable } from './desktop.js'
 import { publicURL, resolvePublic, tunnel } from './network.js'
@@ -137,6 +136,7 @@ export async function readPublic(c, input, signal, { domains } = {}) {
   let browser
   const close = () => browser?.close().catch(() => {})
   try {
+    const { chromium } = await import('playwright-core')
     browser = await chromium.launch({
       executablePath: chrome,
       headless: true,

@@ -1,0 +1,180 @@
+#if AXU_CHECK
+    import SwiftUI
+    import AppKit
+    import AVFoundation
+
+    @MainActor
+    func verifyDesktop(_ app: AxuDelegate) async {
+        let ws = app.ws
+        let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["AXU_CHECK_DIR"]!, isDirectory: true)
+        let fm = FileManager.default
+        let pid = LocalRuntime.home
+        var status: Int32 = 0
+        func pause(_ ms: Int = 320) async throws { try await Task.sleep(for: .milliseconds(ms)) }
+        func check(_ condition: Bool, _ reason: String) throws { if !condition { throw AxuError(reason) } }
+        func capture(_ name: String) async throws {
+            try await pause(380)
+            let view = app.window.contentView!
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                throw AxuError("无法创建图像")
+            }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(
+                to: folder.appendingPathComponent("\(name).png"))
+            print(name, Int(view.bounds.width), Int(view.bounds.height))
+        }
+        func settled() async throws {
+            for _ in 0..<150 {
+                if ws.snapshot != nil && !ws.busy {
+                    try await pause(100)
+                    return
+                }
+                if !ws.failure.isEmpty { throw AxuError(ws.failure) }
+                try await pause(80)
+            }
+            throw AxuError("本机进程没有就绪")
+        }
+        func say(_ text: String) async throws {
+            ws.send(Draft(text: text))
+            try await pause(100)
+            try await settled()
+            try check(ws.snapshot?.history.last?.meta.error != true, "消息处理失败")
+        }
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try await settled()
+            try check(ws.snapshot?.system.hasKey == false, "测试不应读取真实密钥")
+            try await capture("home")
+            guard let editor = app.window.firstResponder as? NSTextView else { throw AxuError("消息框没有获得输入焦点") }
+            editor.insertText("待发送草稿", replacementRange: NSRange(location: NSNotFound, length: 0))
+            try await pause(140)
+            try check(ws.draft.text == "待发送草稿", "文字未进入对应对话的草稿")
+            app.window.performClose(nil)
+            try await pause(240)
+            try check(!app.window.isVisible && ws.link.ready, "关闭窗口时不应停止服务")
+            app.statusPressed()
+            try await pause(300)
+            try check(app.popover.isShown, "未能打开菜单栏快速输入")
+            app.popover.performClose(nil)
+            app.show()
+            try await pause(240)
+            try check((app.window.firstResponder as? NSTextView)?.string == "待发送草稿", "恢复窗口后丢失了草稿")
+            ws.draft = Draft()
+            try await pause(120)
+            app.window.setContentSize(.init(width: 930, height: 650))
+            try await capture("compact")
+            app.window.setContentSize(.init(width: 1170, height: 795))
+            let sample = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(
+                "examples/travel-expenses")
+            let local = URL(fileURLWithPath: ws.snapshot!.system.pluginPath).appendingPathComponent(
+                "travel-expenses")
+            try fm.copyItem(at: sample, to: local)
+            try await ws.sync()
+            ws.go(.plugins)
+            try await capture("plugins")
+            ws.present(.plugin("travel-expenses"))
+            try await capture("review")
+            ws.present(nil)
+            let plugin = ws.snapshot!.plugins.first { $0.slug == "travel-expenses" }!
+            try await ws.link.act("plugin", ["action": "enable", "slug": plugin.slug, "hash": plugin.hash!])
+            let space = try await ws.link.call("createSpace", ["name": "泉州周末", "type": "travel"], as: Space.self)
+            try await ws.navigate(space)
+            try await pause(200)
+            guard let box = app.window.firstResponder as? NSTextView else { throw AxuError("未聚焦") }
+            box.insertText("/旅费 28.50 面线糊", replacementRange: NSRange(location: NSNotFound, length: 0))
+            guard
+                let key = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: app.window.windowNumber, context: nil, characters: "\r",
+                    charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)
+            else { throw AxuError("按键初始化失败") }
+            box.keyDown(with: key)
+            try await pause(200)
+            try await settled()
+            try check(ws.snapshot?.history.last?.body.contains("28.50") == true, "原生键盘回车未执行插件")
+            try await say("/旅费 8.35 公交")
+            try check(ws.snapshot?.history.last?.body.contains("36.85 元") == true, "插件合计异常")
+            try await capture("chat")
+            try await say("计划 明天去海边散步")
+            try await say("记下 拐进巷口吃了面线糊，胡椒很香。")
+            let bytes = try Data(contentsOf: LocalRuntime.resources.appendingPathComponent("Art/coast.webp"))
+            let reply = try await ws.link.call(
+                "chat", ["space": space.id, "text": "记下 黄昏走到海边，远处有一座灯塔。", "image": bytes.base64EncodedString()],
+                as: Reply.self)
+            try check(reply.meta.memory != nil, "照片未写入")
+            try await ws.sync()
+            ws.go(.memory)
+            try await capture("memory")
+            try await say("/回顾")
+            let doc = try await ws.link.call("readDoc", ["id": ws.snapshot!.docs.first!.id], as: Document.self)
+            try check(doc.sources?.count == 2 && doc.body?.contains("明天") == false, "回忆册的已发生事件不准确")
+            ws.present(.reader(doc.id))
+            try await capture("reader")
+            ws.go(.works)
+            try await capture("works")
+            ws.go(.automation)
+            ws.present(.subscription(true))
+            try await capture("subscription")
+            ws.go(.tasks)
+            if ws.snapshot?.system.codex == true {
+                try await say("帮我加一个功能，每周把书摘整理成阅读卡片")
+                try check(ws.snapshot?.jobs.last?.status == "pending", "派工未等待确认")
+                ws.go(.tasks)
+                try await capture("jobs")
+                try await ws.link.act("job", ["id": ws.snapshot!.jobs.last!.id, "action": "cancel"])
+            }
+            ws.present(.settings)
+            try await capture("settings")
+            ws.present(.wechat)
+            try await capture("wechat")
+            ws.present(nil)
+            let source = LocalRuntime.home.appendingPathComponent("study.caf")
+            try makeTestAudio(source)
+            let session = PitchSession()
+            session.start(source, ws: ws, space: space.id)
+            for _ in 0..<180 {
+                if !session.running { break }
+                try await pause(100)
+            }
+            try check(session.resultID != nil && session.noteCount >= 3, "原生转谱失败 · " + session.error)
+            print("AVFoundation + local MIDI ✓", session.noteCount)
+            ws.present(.editor(nil, "多行记录\n" + String(repeating: "这是一段很长的正文。", count: 120), false))
+            try await capture("editor")
+            ws.present(.memory(nil, .moment, false))
+            try await capture("note")
+            ws.present(.build(nil, "写一个按工作区管理每周阅读记录的插件。"))
+            try await capture("build")
+            ws.present(.help)
+            app.window.setContentSize(.init(width: 860, height: 610))
+            try await capture("guide")
+            print("Native UI verification passed")
+        } catch {
+            print("Native UI failed", error.localizedDescription)
+            status = 1
+        }
+        ws.link.stop()
+        try? await pause(450)
+        try? fm.removeItem(at: pid)
+        exit(status)
+    }
+    private func makeTestAudio(_ file: URL) throws {
+        let rate = 44100
+        let format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 2)!
+        let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate * 3))!
+        buf.frameLength = buf.frameCapacity
+        for index in 0..<(rate * 3) {
+            let time = Double(index % rate) / Double(rate)
+            let pitch = [440.0, 523.25, 659.25][index / rate]
+            let angle = Double.pi * 2 * pitch * time
+            let note = (sin(angle) + 0.3 * sin(angle * 2) + 0.2 * sin(angle * 3)) * exp(-3.5 * time) * 0.52
+            buf.floatChannelData![0][index] = Float(note)
+            buf.floatChannelData![1][index] = Float(note)
+        }
+        var settings = format.settings
+        settings["AVLinearPCMIsNonInterleaved"] = false
+        let out = try AVAudioFile(forWriting: file, settings: settings)
+        try out.write(from: buf)
+    }
+#endif

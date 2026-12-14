@@ -5,31 +5,39 @@ import { join } from 'node:path'
 import { config } from '../server/config.js'
 import { openStore } from '../server/store.js'
 import { createHarness } from '../server/harness.js'
-if(!config.key)throw Error('请先配置 AXU_API_KEY')
-const dir=mkdtempSync(join(tmpdir(),'axu-context-'))
-const db=openStore(dir)
-const h=createHarness({config,db})
-const send=async (text)=>{
-  const result=await h.submit({space:2,text})
-  if(result.meta?.error)throw Error(result.body.slice(0,80))
+if (!config.key) throw Error('请先配置 AXU_API_KEY')
+const dir = mkdtempSync(join(tmpdir(), 'axu-context-'))
+const db = openStore(dir)
+const h = createHarness({ config, db })
+const send = async (text) => {
+  const result = await h.submit({ space: 2, text })
+  if (result.meta?.error) throw Error(result.body.slice(0, 80))
   return result
 }
-try{
-  await h.submit({space:1,text:'偏好 我不吃香菜'})
+try {
+  await h.submit({ space: 1, text: '偏好 我不吃香菜' })
   await send('记下 午后在西街吃了面线糊，胡椒很香。')
   await send('计划 明天去蟳埔看海')
-  db.doc(db.space(2),'书店暗号','书店暗号是橘子电车。')
-  const answer=await send('我在西街吃了什么？我不吃什么？只回答这两个问题并附记忆编号。')
-  console.log('分层记忆',answer.body.slice(0,180))
-  const tool=await send('请用 searchLocal 检索“书店暗号”四个字，从文档中找出暗号。只返回暗号。')
-  console.log('文档检索',tool.body.slice(0,90))
-  const doc=await send('/文档 帮我写一份 80 字以内的泉州出门清单，含饮食提醒')
-  console.log('本地文档',db.readDoc(doc.meta.doc).title)
-  const journal=await send('/回顾')
-  const content=db.readDoc(journal.meta.doc).body
-  console.log('回忆册',content.slice(0,220))
-  if(!answer.body.includes('面线糊')||!answer.body.includes('香菜')||!tool.body.includes('橘子电车')||!content.includes('面线糊')||content.includes('蟳埔')||journal.body.includes('连接不上'))process.exitCode=1
-}finally{
+  db.doc(db.space(2), '书店暗号', '书店暗号是橘子电车。')
+  const answer = await send('我在西街吃了什么？我不吃什么？只回答这两个问题并附记忆编号。')
+  console.log('分层记忆', answer.body.slice(0, 180))
+  const tool = await send('请用 searchLocal 检索“书店暗号”四个字，从文档中找出暗号。只返回暗号。')
+  console.log('文档检索', tool.body.slice(0, 90))
+  const doc = await send('/文档 帮我写一份 80 字以内的泉州出门清单，含饮食提醒')
+  console.log('本地文档', db.readDoc(doc.meta.doc).title)
+  const journal = await send('/回顾')
+  const content = db.readDoc(journal.meta.doc).body
+  console.log('回忆册', content.slice(0, 220))
+  if (
+    !answer.body.includes('面线糊') ||
+    !answer.body.includes('香菜') ||
+    !tool.body.includes('橘子电车') ||
+    !content.includes('面线糊') ||
+    content.includes('蟳埔') ||
+    journal.body.includes('连接不上')
+  )
+    process.exitCode = 1
+} finally {
   db.close()
-  rmSync(dir,{recursive:true,force:true})
+  rmSync(dir, { recursive: true, force: true })
 }

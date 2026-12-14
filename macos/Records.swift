@@ -1,0 +1,291 @@
+import Foundation
+
+typealias Params = [String: Any]
+struct Ack: Decodable {}
+struct NewID: Decodable { let id: Int }
+struct FileReply: Decodable { let name, base64: String }
+struct PathReply: Decodable { let path: String }
+struct Rows<T: Decodable>: Decodable { let rows: [T] }
+
+struct Space: Decodable, Identifiable, Hashable {
+    let id, thread: Int
+    let name, type: String
+    var icon: String {
+        switch type {
+        case "travel": return "camera"
+        case "code": return "chevron.left.forwardslash.chevron.right"
+        default: return id == 1 ? "leaf" : "square.stack.3d.up"
+        }
+    }
+    var key: String { "\(id).\(thread)" }
+    var params: Params { ["space": id, "thread": thread] }
+}
+struct Topic: Decodable {
+    let id, space: Int
+    let title: String
+    let at: Double
+    var key: String { "\(space).\(id)" }
+}
+struct Citation: Decodable, Hashable { let title, url: String }
+struct Metadata: Decodable {
+    let via, kind, plugin: String?
+    let memory, job, doc: Int?
+    let error, background: Bool?
+    let refs, context: [Int]?
+    let links: [Citation]?
+}
+struct ChatLine: Decodable, Identifiable {
+    let id: Int
+    let body, role: String
+    let at: Double
+    let photo: Int?
+    let meta: Metadata
+}
+struct Reply: Decodable {
+    let space, thread: Int
+    let body: String
+    let meta: Metadata
+    let control, once: Bool?
+}
+enum Category: String, CaseIterable, Identifiable {
+    case moment, plan, note, profile
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .moment: return "亲历"
+        case .plan: return "计划"
+        case .note: return "笔记"
+        case .profile: return "个人偏好"
+        }
+    }
+    var command: String {
+        switch self {
+        case .moment: return "记下"
+        case .profile: return "偏好"
+        default: return label
+        }
+    }
+    var icon: String {
+        switch self {
+        case .moment: return "mappin.and.ellipse"
+        case .plan: return "map"
+        case .note: return "note.text"
+        case .profile: return "heart"
+        }
+    }
+    var hint: String {
+        switch self {
+        case .moment: return "已经发生的事，可以收进回忆册。"
+        case .plan: return "还没发生的安排，单独保留，不计入亲历。"
+        case .note: return "只在这个工作区检索。"
+        case .profile: return "所有工作区都能参考这条偏好。"
+        }
+    }
+}
+struct Memory: Decodable, Identifiable {
+    let id: Int
+    let space, photo: Int?
+    let kind, body: String
+    let at: Double
+    var category: Category { Category(rawValue: kind) ?? .note }
+}
+struct Document: Decodable, Identifiable {
+    let id, space: Int
+    let title, kind: String
+    let at: Double
+    let intro, body: String?
+    let sources: [Memory]?
+    var isRecap: Bool { kind == "recap" }
+}
+struct Music: Decodable, Identifiable {
+    let id, space, notes: Int
+    let title: String
+    let at, duration: Double
+}
+struct Job: Decodable, Identifiable {
+    let id, space, thread: Int
+    let agent, prompt, status: String
+    let at: Double
+    let cwd, phase, external, plugin, result: String?
+    var active: Bool { ["pending", "queued", "running"].contains(status) }
+    var name: String { agent == "codex" ? "Codex Desktop" : "Antigravity Desktop" }
+    var statusLabel: String {
+        [
+            "pending": "待确认", "queued": "排队中", "running": "进行中", "handed": "已转交", "done": "已返回", "failed": "失败",
+            "cancelled": "已取消", "interrupted": "已中断",
+        ][status] ?? status
+    }
+}
+struct Schedule: Decodable, Identifiable {
+    let id, space, thread, enabled: Int
+    let clock: String
+    let wx: Bool
+    let slug, input, url, prompt, result, state, lastDay: String?
+    let checked: Double?
+    var type: String { slug == nil ? "watch" : "plugin" }
+    var key: String { type + String(id) }
+    var label: String { (slug == nil ? "" : "P") + String(id) }
+}
+struct Example: Codable { let input, contains: String }
+struct Manifest: Codable {
+    let api: Int
+    let name, description, version, command, example: String
+    let triggers, permissions, domains: [String]
+    let tests: [Example]
+}
+struct ExtensionInfo: Decodable, Identifiable {
+    let slug: String
+    let enabled, previous, bundled: Bool
+    let manifest, installed: Manifest?
+    let error, hash, active: String?
+    let permissionLabels: [String]
+    var id: String { slug }
+    var name: String { manifest?.name ?? installed?.name ?? slug }
+    var changed: Bool { hash != nil && hash != active }
+    var status: String {
+        if error != nil { return "待检查" }
+        if changed { return active == nil ? "待审阅" : "有新版" }
+        return enabled ? "已启用" : "已停用"
+    }
+}
+struct PluginCode: Decodable {
+    let manifest: Manifest
+    let code, hash: String
+}
+struct PreviewStats: Decodable { let state, notes, docs, requests: Int }
+struct Trial: Decodable {
+    let body: String
+    let preview: PreviewStats
+}
+struct Count: Decodable { let count: Int }
+struct Weixin: Decodable {
+    let connected, ready: Bool
+    let state, reason: String
+    let focus, pending: Int
+    let qr: String?
+    var label: String {
+        if !connected { return "连接微信" }
+        return state == "online" ? "微信在线" : "微信状态"
+    }
+}
+struct AppInfo: Decodable {
+    let name, model, router, endpoint, data, pluginPath, cwd: String
+    let hasKey, web, music, chrome, codex, agy, custom: Bool
+}
+struct Snapshot: Decodable {
+    let space: Space
+    let spaces: [Space]
+    let history: [ChatLine]
+    let threads: [Topic]
+    let more: Bool
+    let busy: [String]
+    let weixin: Weixin
+    let jobs: [Job]
+    let memories: [Memory]
+    let docs: [Document]
+    let music: [Music]
+    let watches, routines: [Schedule]
+    let plugins: [ExtensionInfo]
+    let system: AppInfo
+    var enabled: [ExtensionInfo] { plugins.filter { $0.enabled && $0.installed != nil } }
+    var moments: [Memory] { memories.filter { $0.kind == "moment" } }
+    var title: String { threads.first(where: { $0.key == space.key && !$0.title.isEmpty })?.title ?? "新对话" }
+    func spaceName(_ id: Int) -> String { spaces.first(where: { $0.id == id })?.name ?? "工作区 \(id)" }
+}
+struct SearchHit: Decodable {
+    let id, space: Int
+    let thread: Int?
+    let type, body: String
+    let at: Double
+    var key: String { "\(space).\(type).\(id)" }
+}
+enum SectionID: String, CaseIterable, Identifiable {
+    case chat = "对话"
+    case memory = "记忆库"
+    case works = "作品集"
+    case automation = "自动化"
+    case tasks = "桌面任务"
+    case plugins = "插件"
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .chat: return "bubble.left"
+        case .memory: return "book.closed"
+        case .works: return "folder"
+        case .automation: return "clock"
+        case .tasks: return "desktopcomputer"
+        case .plugins: return "puzzlepiece.extension"
+        }
+    }
+}
+enum Mode: String, CaseIterable, Identifiable {
+    case auto, moment, document, codex, agy, plugin
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .auto: return "自动"
+        case .moment: return "记下亲历"
+        case .document: return "写文档"
+        case .codex: return "Codex Desktop"
+        case .agy: return "Antigravity Desktop"
+        case .plugin: return "开发插件"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .auto: return "sparkles"
+        case .moment: return "camera"
+        case .document: return "doc.text"
+        case .codex: return "chevron.left.forwardslash.chevron.right"
+        case .agy: return "triangle"
+        case .plugin: return "puzzlepiece.extension"
+        }
+    }
+    var placeholder: String {
+        switch self {
+        case .auto: return "说点什么，或输入 / 使用插件…"
+        case .moment: return "今天发生了什么？可以附上一张照片…"
+        case .document: return "想写一份怎样的文档？"
+        case .codex: return "写下任务，确认后交给 Codex Desktop…"
+        case .agy: return "写下任务，确认后交给 Antigravity Desktop…"
+        case .plugin: return "想让阿序多一项什么能力？"
+        }
+    }
+}
+struct Draft {
+    var text = ""
+    var mode = Mode.auto
+    var picture: Data?
+}
+enum Panel {
+    case space, search, history, settings, project, wechat, help
+    case memory(Memory?, Category, Bool)
+    case recap
+    case photo(Int)
+    case plugin(String)
+    case build(String?, String)
+    case subscription(Bool)
+    case music
+    case reader(Int)
+    case editor(Document?, String, Bool)
+    case context([Int])
+    case confirm(String, String, () -> Void)
+}
+extension Double {
+    var date: Date { Date(timeIntervalSince1970: self / 1000) }
+}
+extension Date {
+    var ms: Int { Int(timeIntervalSince1970 * 1000) }
+    func label(_ format: String) -> String {
+        Date.cached(format).string(from: self)
+    }
+    private static var formats: [String: DateFormatter] = [:]
+    private static func cached(_ format: String) -> DateFormatter {
+        if let f = formats[format] { return f }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = format
+        formats[format] = f
+        return f
+    }
+}

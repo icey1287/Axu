@@ -4,8 +4,11 @@ import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const file = resolve(root, '.env')
+export const library = resolve(homedir(), 'Library', 'Application Support', 'Axu')
+const file = process.env.AXU_CONFIG || resolve(root, '.env')
 if (existsSync(file)) process.loadEnvFile(file)
+else if (!process.env.AXU_CONFIG && existsSync(resolve(library, '.env')))
+  process.loadEnvFile(resolve(library, '.env'))
 const env = process.env
 const desktopCLI = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
 const api = (address) => {
@@ -24,8 +27,8 @@ export const config = {
   model: env.AXU_MODEL || 'deepseek-v4.1-flash-1017',
   router: env.AXU_ROUTER ?? 'intern-decision-4b',
   routerBase: api(env.AXU_ROUTER_BASE || 'https://discovery-api.intern-ai.org.cn').replace(/\/v1$/, ''),
-  home: resolve(root, env.AXU_HOME || '.axu'),
-  port: Number(env.AXU_PORT || 4317),
+  home: resolve(root, env.AXU_HOME || library),
+  settingsFile: file,
   chrome: env.AXU_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   codex: env.AXU_CODEX || (existsSync(desktopCLI) ? desktopCLI : 'codex'),
   python: env.AXU_PYTHON || 'python3',
@@ -33,5 +36,3 @@ export const config = {
   projects: resolve(env.AXU_PROJECTS || resolve(homedir(), 'Axu', 'Projects')),
   weixin: 'https://ilinkai.weixin.qq.com',
 }
-if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535)
-  throw new Error('AXU_PORT 需要在 1–65535 之间')

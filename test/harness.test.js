@@ -88,19 +88,24 @@ test('真实执行前确认、串行、完成时回到原空间且消息携带�
 })
 test('同一会话按到达顺序处理，其他工作区不用排队', async (t) => {
   const { db } = fixture(t)
-  const callbacks = []
+  const started = Promise.withResolvers()
+  const reply = Promise.withResolvers()
   const h = createHarness({
     db,
     config: { key: 'test' },
     router: async () => 'chat',
-    model: async () => new Promise((r) => callbacks.push(r)),
+    model: async () => {
+      started.resolve()
+      return reply.promise
+    },
   })
   const a = h.submit({ space: 1, text: '你好' })
   const b = h.submit({ space: 1, text: '记下 第 2 条' })
   const c = await h.submit({ space: 2, text: '记下 第 3 条' })
   assert.ok(c.meta.memory)
   assert.equal(db.history(db.space(1)).length, 1)
-  callbacks[0]('你好啊')
+  await started.promise
+  reply.resolve('你好啊')
   await Promise.all([a, b])
   assert.deepEqual(
     db.history(db.space(1)).map((m) => m.role),

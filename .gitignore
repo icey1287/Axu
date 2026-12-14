@@ -12,3 +12,7 @@ test-results/
 
 __pycache__/
 *.pyc
+
+*.app/
+.build/
+*.dmg

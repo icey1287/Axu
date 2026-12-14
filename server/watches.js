@@ -34,8 +34,8 @@ export function createWatches({ db, config, notify = () => {}, read = readPublic
   let timer,
     closed = false
   const get = (id) => need(db.get('SELECT * FROM watches WHERE id=?', id), '订阅不存在', 404)
-  function add(s, { clock, url, prompt, via = 'web' }) {
-    need(db.pref('tool.web')!==false,'请先在插件页启用网页读取')
+  function add(s, { clock, url, prompt, via = 'mac' }) {
+    need(db.pref('tool.web') !== false, '请先在插件页启用网页读取')
     need(/^([01]\d|2[0-3]):[0-5]\d$/.test(clock), '时间请写为 09:00 这样的格式')
     const target = publicURL(url)
     need(prompt.trim() && prompt.length <= 800, '请简短说明希望关注的内容')
@@ -72,8 +72,8 @@ export function createWatches({ db, config, notify = () => {}, read = readPublic
     db.run('DELETE FROM watches WHERE id=?', id)
   }
   async function execute(id, { manual = false, now = Date.now() } = {}) {
-    if(!manual && db.pref('tool.web')===false)return
-    need(db.pref('tool.web')!==false,'网页读取已关闭')
+    if (!manual && db.pref('tool.web') === false) return
+    need(db.pref('tool.web') !== false, '网页读取已关闭')
     const w = get(id)
     need(!closed && !running.has(id), '正在检查，请稍候')
     const day = stamp(now).slice(0, 10)

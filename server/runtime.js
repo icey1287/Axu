@@ -9,7 +9,7 @@ import { createWeixin } from './weixin.js'
 import { setTimeout as delay } from 'node:timers/promises'
 
 export function createRuntime(config, dependencies = {}) {
-  const db = openStore(config.home)
+  const db = openStore(config.home, dependencies.changed)
   let wx
   const options = { ...dependencies, db, config, notify: (owner, body) => wx?.notify(owner, body) }
   const plugins = createPlugins(options)

@@ -8,41 +8,39 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "vite build",
-    "start": "npm run build && node server/main.js",
+    "build": "node scripts/build.js",
+    "start": "npm run build && node scripts/install.js --here --open",
+    "install:mac": "node scripts/install.js",
     "test": "node --test test/*.test.js",
+    "test:mac": "node scripts/build.js --verify",
+    "check:core": "node scripts/check-core.js",
+    "check:music": "node scripts/check-music.js",
     "check:models": "node scripts/probe.js",
-    "service": "node scripts/service.js",
-    "serve": "node server/main.js",
-    "test:ui": "playwright test",
-    "format": "prettier --write server/*.js scripts/*.js src/ test/*.js",
+    "check:context": "node scripts/probe-context.js",
     "check:agent": "node scripts/probe-agent.js",
-    "connect:antigravity": "node scripts/antigravity.js"
+    "check:plugin": "node scripts/probe-plugin.js",
+    "connect:antigravity": "node scripts/antigravity.js",
+    "format": "prettier --write server/*.js scripts/*.js test/*.js",
+    "format:mac": "xcrun swift-format format --in-place --parallel macos/*.swift scripts/icon.swift"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "2.0.96",
-    "@hono/node-server": "2.1.11",
     "@spotify/basic-pitch": "1.0.1",
     "@tensorflow/tfjs": "3.21.0",
     "@tonejs/midi": "2.0.28",
     "ai": "6.0.347",
     "fast-xml-parser": "5.12.1",
     "fflate": "0.8.4",
-    "hono": "5.0.2",
     "ipaddr.js": "2.5.0",
-    "lucide-react": "1.91.0",
     "playwright-core": "1.66.0",
     "qrcode": "1.5.4",
-    "quickjs-emscripten": "0.31.0",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "quickjs-emscripten-core": "0.31.0",
+    "@jitl/quickjs-wasmfile-release-asyncify": "0.31.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.66.0",
-    "prettier": "3.10.3",
-    "vite": "8.4.2"
-  }
+    "esbuild": "0.28.2",
+    "prettier": "3.10.3"
+  },
+  "description": "阿序 · 本地常驻的 macOS 私人助理与桌面插件工作台"
 }

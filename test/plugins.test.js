@@ -78,15 +78,15 @@ test('一句话创建开发任务，经 Desktop 按规范产出、审阅、热�
       report({ event: 'prepared', threadId: 'test-id', cursor: 1 })
       report({ event: 'opened' })
       const manifest = JSON.stringify({
-          api: 1,
-          name: '回声',
-          command: '回声',
-          version: '1.0.0',
-          description: '原样返回文字',
-          permissions: [],
-          tests: [{ input: 'abc', contains: 'abc' }],
-        })
-      return ['```json',manifest,'```','```js','function run(i){return i.text}','```'].join('\n')
+        api: 1,
+        name: '回声',
+        command: '回声',
+        version: '1.0.0',
+        description: '原样返回文字',
+        permissions: [],
+        tests: [{ input: 'abc', contains: 'abc' }],
+      })
+      return ['```json', manifest, '```', '```js', 'function run(i){return i.text}', '```'].join('\n')
     },
   })
   const h = createHarness({ ...ctx, jobs })

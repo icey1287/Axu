@@ -1,0 +1,363 @@
+// IPC surface. Only the native parent can write to this child's stdin.
+// Model responses, plugins, and Weixin messages never enter this dispatcher.
+import { z } from 'zod'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { need, UserError } from './errors.js'
+import { executable, openThread, sidecarReady } from './desktop.js'
+import { jobQuery } from './jobs.js'
+import { exportDoc } from './export.js'
+import { permissionNames } from './plugins.js'
+
+const pos = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
+const text = z.string().trim().min(1).max(12000)
+const scope = { space: pos, thread: pos.optional() }
+const at = z.number().int().nonnegative().max(8640000000000)
+const kind = z.enum(['moment', 'profile', 'plan', 'note'])
+const bool = z.boolean()
+const title = text.max(80)
+const image = z.string().max(11200000).optional()
+const document = { title, body: z.string().trim().min(1).max(80000) }
+const yes = { ok: true }
+const watch = { ...scope, clock: z.string(), wx: bool.optional() }
+const change = { id: pos, delete: z.literal(true) }
+const file = (data, name) => ({ name, base64: Buffer.from(data).toString('base64') })
+const safeWX = (wx, withQR = false) => {
+  const { owner, qr, ...status } = wx.status()
+  return { ...status, ...(withQR && qr ? { qr: qr.split(',').at(-1) } : {}) }
+}
+export function createController({ db, config, jobs, wx, watches, routines, plugins, harness }) {
+  const spaceOf = ({ space, thread }) => (thread ? db.thread(db.space(space), thread) : db.space(space))
+  const project = (s) => jobs.pathFor(s)
+  const viaFor = (send) => (send ? need(wx.status().owner, '请先连接微信') : 'mac')
+  const clockFields = 'id,space,thread,clock,enabled,lastDay,result,at,via'
+  const clean = ({ via, ...task }) => ({ ...task, wx: via?.startsWith('wx:') || false })
+  const preferences = () => ({
+    name: db.pref('displayName') || '',
+    web: db.pref('tool.web') !== false,
+    music: db.pref('tool.music') !== false,
+    hasKey: !!config.key,
+    model: config.model,
+    router: config.router,
+    endpoint: new URL(config.base).hostname,
+    data: config.home,
+    pluginPath: config.plugins,
+    chrome: !!executable(config.chrome),
+    codex: !!executable(config.codex) && !!executable(config.python),
+  })
+  function state({ space, thread, limit = 60 }) {
+    const s = spaceOf({ space: space || db.pref('focus.mac') || 1, thread })
+    const jobsList = db
+      .all(jobQuery + 'ORDER BY j.id DESC LIMIT 100')
+      .map(({ marker, cursor, via, ...job }) => ({ ...job, wx: via?.startsWith('wx:') || false }))
+    const history = db.history(s, limit + 1)
+    const manifest = plugins
+      .list()
+      .map((p) => ({
+        ...p,
+        permissionLabels: p.manifest?.permissions.map((key) => permissionNames[key]) || [],
+      }))
+    return {
+      space: s,
+      spaces: db.spaces(),
+      busy: harness.busy(),
+      history: history.slice(-limit),
+      more: history.length > limit,
+      threads: db.all(
+        "SELECT * FROM threads WHERE title!='' OR (id=? AND space=?) ORDER BY at DESC LIMIT 200",
+        s.thread,
+        s.id,
+      ),
+      weixin: safeWX(wx),
+      jobs: jobsList,
+      plugins: manifest,
+      memories: db.all(
+        "SELECT id,space,kind,body,photo,at FROM memories WHERE space=? OR kind='profile' ORDER BY at DESC,id DESC LIMIT 500",
+        s.id,
+      ),
+      docs: db.all(
+        'SELECT id,space,title,kind,at,substr(body,1,150) intro FROM docs WHERE space=? ORDER BY id DESC LIMIT 200',
+        s.id,
+      ),
+      music: db.all(
+        'SELECT id,space,title,notes,duration,at FROM music WHERE space=? ORDER BY id DESC',
+        s.id,
+      ),
+      watches: db
+        .all('SELECT ' + clockFields + ',url,prompt,state,checked FROM watches ORDER BY id DESC')
+        .map(clean),
+      routines: db.all('SELECT ' + clockFields + ',slug,input FROM routines ORDER BY id DESC').map(clean),
+      system: {
+        ...preferences(),
+        agy: sidecarReady(config, s.id),
+        cwd: project(s),
+        custom: !!db.pref('project.' + s.id),
+      },
+    }
+  }
+  const methods = {
+    state: [
+      z.object({ space: pos.optional(), thread: pos.optional(), limit: pos.max(2000).optional() }),
+      state,
+    ],
+    search: [
+      z.object({ q: text.max(100) }),
+      ({ q }) => {
+        const k = q.toLowerCase()
+        return {
+          rows: db.all(
+            "SELECT 'chat' type,space,thread,id,at,substr(body,1,150) body FROM messages WHERE instr(lower(body),?) UNION ALL SELECT 'memory',space,NULL,id,at,substr(body,1,150) FROM memories WHERE instr(lower(body),?) UNION ALL SELECT 'doc',space,NULL,id,at,title FROM docs WHERE instr(lower(title||body),?) ORDER BY at DESC LIMIT 80",
+            k,
+            k,
+            k,
+          ),
+        }
+      },
+    ],
+    history: [z.object({ ...scope, before: pos }), (p) => ({ rows: db.history(spaceOf(p), 80, p.before) })],
+    createSpace: [
+      z.object({ name: text.max(32), type: z.enum(['general', 'travel', 'code']) }),
+      (p) => {
+        const s = db.create(p.name, p.type)
+        db.pref('focus.mac', s.id)
+        return s
+      },
+    ],
+    focus: [
+      z.object({ ...scope, fresh: bool.optional() }),
+      ({ space, thread, fresh }) => {
+        let s = db.space(space)
+        if (fresh && db.history(s, 1).length) s = db.newThread(s)
+        else if (thread) s = db.activate(s, thread)
+        db.pref('focus.mac', s.id)
+        return s
+      },
+    ],
+    chat: [
+      z.object({
+        ...scope,
+        text: z.string().max(12000).default(''),
+        image,
+        at: at.optional(),
+        mode: z.enum(['auto', 'moment', 'document', 'codex', 'agy', 'plugin']).default('auto'),
+        range: z.object({ from: at, to: at }).optional(),
+      }),
+      (p) => harness.submit({ ...p, image: p.image ? Buffer.from(p.image, 'base64') : undefined }),
+    ],
+    stop: [
+      z.object(scope),
+      (p) => {
+        harness.stop(spaceOf(p))
+        return yes
+      },
+    ],
+    settings: [
+      z.object({ name: z.string().trim().max(24) }),
+      (p) => {
+        db.pref('displayName', p.name)
+        return yes
+      },
+    ],
+    key: [
+      z.object({
+        key: z
+          .string()
+          .trim()
+          .min(8)
+          .max(600)
+          .regex(/^[\w.-]+$/),
+      }),
+      ({ key }) => {
+        const path = need(config.settingsFile, '未设置配置文件')
+        const old = existsSync(path) ? readFileSync(path, 'utf8') : ''
+        const next = old.replace(/^(?:export\s+)?AXU_API_KEY\s*=.*$/gm, '').trim()
+        const tmp = path + '.' + randomUUID()
+        writeFileSync(tmp, next + (next ? '\n' : '') + 'AXU_API_KEY=' + key + '\n', {
+          mode: 0o600,
+          flag: 'wx',
+        })
+        renameSync(tmp, path)
+        config.key = key
+        return yes
+      },
+    ],
+    tool: [
+      z.object({ key: z.enum(['web', 'music']), enabled: bool }),
+      (p) => {
+        db.pref('tool.' + p.key, p.enabled)
+        return yes
+      },
+    ],
+    project: [
+      z.object({ space: pos, folder: z.string().max(1024) }),
+      (p) => ({ cwd: jobs.bind(db.space(p.space), p.folder.trim()) }),
+    ],
+    projectPath: [
+      z.object({ space: pos }),
+      (p) => {
+        const path = project(db.space(p.space))
+        if (!db.pref('project.' + p.space)) mkdirSync(path, { recursive: true, mode: 0o700 })
+        need(existsSync(path), '项目目录不存在')
+        return { path }
+      },
+    ],
+    job: [
+      z.object({ id: pos, action: z.enum(['approve', 'cancel', 'detach', 'open']) }),
+      async (p) => {
+        if (p.action === 'open') await openThread(jobs.get(p.id))
+        else jobs.action(p.id, p.action)
+        return yes
+      },
+    ],
+    readMemory: [
+      z.object({ id: pos }),
+      (p) => need(db.get('SELECT * FROM memories WHERE id=?', p.id), '记忆不存在'),
+    ],
+    memory: [
+      z.union([z.object(change), z.object({ id: pos, body: text, kind, at })]),
+      (p) => {
+        if (p.delete) db.forget(p.id)
+        else db.editMemory(p.id, p)
+        return yes
+      },
+    ],
+    photo: [
+      z.object({ id: pos }),
+      (p) => {
+        const row = need(db.get('SELECT data,mime FROM photos WHERE id=?', p.id), '找不到照片')
+        return file(row.data, '照片.' + row.mime.split('/')[1])
+      },
+    ],
+    doc: [
+      z.union([z.object(change), z.object({ id: pos, ...document }), z.object({ space: pos, ...document })]),
+      (p) => {
+        if (p.delete) db.run('DELETE FROM docs WHERE id=?', p.id)
+        else if (p.id) db.run('UPDATE docs SET title=?,body=? WHERE id=?', p.title, p.body, p.id)
+        else return { id: db.doc(db.space(p.space), p.title, p.body) }
+        return yes
+      },
+    ],
+    readDoc: [z.object({ id: pos }), (p) => db.readDoc(p.id)],
+    exportDoc: [
+      z.object({ id: pos, zip: bool }),
+      (p) => {
+        const doc = db.readDoc(p.id)
+        if (!p.zip) return file(doc.body, doc.title + '.md')
+        const bytes = db.get(
+          'SELECT sum(length(p.data)) n FROM memories m JOIN photos p ON m.photo=p.id WHERE m.id IN (SELECT value FROM json_each(?))',
+          JSON.stringify(doc.refs),
+        ).n
+        need(bytes < 96 * 1024 * 1024, '照片合计超过 96 MB，请分段生成回忆册或导出 Markdown')
+        return file(exportDoc(db, doc), doc.title + '.zip')
+      },
+    ],
+    music: [
+      z.union([
+        z.object(change),
+        z.object({
+          space: pos,
+          title,
+          notes: pos,
+          duration: z.number().positive().max(630),
+          midi: z.string().max(1600000),
+        }),
+      ]),
+      (p) => {
+        if (p.delete) {
+          db.run('DELETE FROM music WHERE id=?', p.id)
+          return yes
+        }
+        need(db.pref('tool.music') !== false, '请先启用音频转谱')
+        const bytes = Buffer.from(p.midi, 'base64')
+        need(bytes.subarray(0, 4).toString() === 'MThd', 'MIDI 格式错误')
+        return {
+          id: db.run(
+            'INSERT INTO music(space,title,midi,notes,duration,at) VALUES(?,?,?,?,?,?)',
+            db.space(p.space).id,
+            p.title,
+            bytes,
+            p.notes,
+            p.duration,
+            Date.now(),
+          ).lastInsertRowid,
+        }
+      },
+    ],
+    exportMusic: [
+      z.object({ id: pos }),
+      (p) => {
+        const row = need(db.get('SELECT title,midi FROM music WHERE id=?', p.id), '未找到 MIDI')
+        return file(row.midi, row.title + '.mid')
+      },
+    ],
+    subscribe: [
+      z.discriminatedUnion('type', [
+        z.object({ ...watch, type: z.literal('watch'), url: text, prompt: text.max(800) }),
+        z.object({ ...watch, type: z.literal('plugin'), slug: text, text: z.string().max(1200) }),
+      ]),
+      (p) => {
+        const handle = p.type === 'watch' ? watches : routines
+        return { id: handle.add(spaceOf(p), { ...p, via: viaFor(p.wx) }) }
+      },
+    ],
+    subscription: [
+      z.object({
+        id: pos,
+        type: z.enum(['watch', 'plugin']),
+        action: z.enum(['run', 'pause', 'resume', 'delete']),
+      }),
+      async (p) => {
+        const handle = p.type === 'watch' ? watches : routines
+        if (p.action === 'run') return { result: await handle.execute(p.id, { manual: true }) }
+        if (p.action === 'delete') handle.remove(p.id)
+        else handle.toggle(p.id, p.action === 'resume')
+        return yes
+      },
+    ],
+    pluginSource: [
+      z.object({ hash: text }),
+      (p) => {
+        const { manifest, code, hash } = plugins.byHash(p.hash)
+        return { manifest, code, hash }
+      },
+    ],
+    plugin: [
+      z.object({
+        action: z.enum(['enable', 'disable', 'rollback', 'preview', 'test']),
+        slug: text,
+        hash: text.optional(),
+        input: z.string().max(6000).optional(),
+      }),
+      async (p) => {
+        if (['enable', 'preview', 'test'].includes(p.action))
+          need(plugins.byHash(p.hash).slug === p.slug, '请重新选择插件')
+        if (p.action === 'preview') return plugins.preview(p.hash, p.input || '')
+        if (p.action === 'test') return { count: await plugins.test(plugins.byHash(p.hash)) }
+        if (p.action === 'enable') await plugins.enable(p.hash)
+        if (p.action === 'disable') plugins.disable(p.slug)
+        if (p.action === 'rollback') plugins.rollback(p.slug)
+        return yes
+      },
+    ],
+    weixin: [
+      z.object({
+        op: z.enum(['pair', 'verify', 'status', 'disconnect', 'retry']),
+        code: z.string().optional(),
+      }),
+      async (p) => {
+        if (p.op === 'pair') await wx.pair()
+        if (p.op === 'verify') wx.verify(p.code)
+        if (p.op === 'disconnect') wx.disconnect()
+        if (p.op === 'retry') await wx.flush()
+        return safeWX(wx, true)
+      },
+    ],
+  }
+  return async (method, params = {}) => {
+    need(Object.hasOwn(methods, method), '未知操作')
+    const [schema, handler] = methods[method]
+    const input = schema.safeParse(params)
+    if (!input.success) throw new UserError('请检查输入内容 · ' + input.error.issues[0].path.join('.'))
+    return handler(input.data)
+  }
+}

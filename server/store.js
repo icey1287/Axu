@@ -22,12 +22,16 @@ export function terms(text) {
   return [...words]
 }
 
-export function openStore(home) {
+export function openStore(home, changed = () => {}) {
   mkdirSync(home, { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(join(home, 'axu.sqlite'))
   const all = (sql, ...args) => db.prepare(sql).all(...args)
   const get = (sql, ...args) => db.prepare(sql).get(...args)
-  const run = (sql, ...args) => db.prepare(sql).run(...args)
+  const run = (sql, ...args) => {
+    const result = db.prepare(sql).run(...args)
+    if (result.changes) changed()
+    return result
+  }
   function atomic(fn) {
     if (db.isTransaction) return fn()
     db.exec('BEGIN IMMEDIATE')
@@ -56,7 +60,7 @@ export function openStore(home) {
           'ALTER TABLE jobs ADD COLUMN cwd TEXT;' +
           'ALTER TABLE jobs ADD COLUMN finished INTEGER;' +
           'ALTER TABLE watches ADD COLUMN thread INTEGER DEFAULT 1;' +
-          "ALTER TABLE watches ADD COLUMN via TEXT DEFAULT 'web';" +
+          "ALTER TABLE watches ADD COLUMN via TEXT DEFAULT 'mac';" +
           "ALTER TABLE watches ADD COLUMN state TEXT DEFAULT 'idle';" +
           'ALTER TABLE watches ADD COLUMN checked INTEGER;' +
           'INSERT INTO threads SELECT space,thread,substr(body,1,36),min(at) FROM messages GROUP BY space,thread;' +

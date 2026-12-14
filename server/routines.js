@@ -6,7 +6,7 @@ export function createRoutines({ db, plugins, notify = () => {} }) {
   let timer,
     closed = false
   const get = (id) => need(db.get('SELECT * FROM routines WHERE id=?', id), '定时任务不存在', 404)
-  function add(s, { slug, clock, text = '', via = 'web' }) {
+  function add(s, { slug, clock, text = '', via = 'mac' }) {
     need(plugins.active(slug)?.enabled, '请先启用插件')
     need(/^([01]\d|2[0-3]):[0-5]\d$/.test(clock), '请使用 HH:mm 时间')
     need(text.length <= 1200, '参数过长')

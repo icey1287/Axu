@@ -1,4 +1,3 @@
-import QRCode from 'qrcode'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createHash } from 'node:crypto'
 import { need, safeError, UserError } from './errors.js'
@@ -55,6 +54,7 @@ export function createWeixin({ db, config, submit, api = request, photo = readIm
       })
       need(data.qrcode && data.qrcode_img_content, '未收到微信二维码')
       item.value = data.qrcode
+      const { default: QRCode } = await import('qrcode')
       item.image = await QRCode.toDataURL(data.qrcode_img_content, {
         margin: 2,
         width: 310,

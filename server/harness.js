@@ -11,6 +11,7 @@ const guide = [
   '「记下 巷口吃了面线糊」「计划 明天看海」「笔记 展馆周一休息」。',
   '「偏好 常喝手冲」跨空间共享。「/找 胡椒」查记忆，「/回顾」只串联亲历。',
   '「/文档 两天的泉州攻略」「/搜索 杭州周末市集」「/读取 https://…」。',
+  '「/定时 21:00 /练琴 本周」运行插件，「/暂停 P1」「/恢复 P1」管理定时插件。',
   '「/关注 09:00 https://… 仅看实习岗位」「/订阅」「/暂停 1」「/恢复 1」。',
   '「/codex 写一个节拍器」或「/agy …」，再发「/确认 1」「/取消 1」「/任务」。',
 ].join('\n')
@@ -46,7 +47,7 @@ export function parseInput(text) {
 
 function route(db, id, thread, text, via) {
   const wx = via.startsWith('wx:')
-  const focus = wx ? 'focus.wx' : 'focus.web'
+  const focus = wx ? 'focus.wx' : 'focus.mac'
   let s = db.space(id || db.pref(focus) || 1)
   if (thread) s = db.thread(s, thread)
   const tagged = text.match(/^#([^\s#]+)(?:\s+([\s\S]+))?$/)
@@ -90,7 +91,7 @@ export function createHarness({
   // Serialize only within a thread. Other spaces and long jobs remain responsive.
   const lanes = new Map()
   const running = new Map()
-  async function submit({ space, thread, text = '', image, via = 'web', mode = 'auto', at, range }) {
+  async function submit({ space, thread, text = '', image, via = 'mac', mode = 'auto', at, range }) {
     text = text.trim()
     need(text || image, '请先输入内容')
     need(text.length <= 12000, '消息太长，请分段发送')
@@ -136,7 +137,7 @@ export function createHarness({
     db.atomic(() => {
       if (image) photo = db.photo(image)
       source = db.say(s, 'user', text, photo, {
-        via: via === 'web' ? 'web' : 'wechat',
+        via: via === 'mac' ? 'mac' : 'wechat',
         local: !!(parsed.kind || parsed.op || image || mode !== 'auto'),
       })
       if (image || parsed.kind || mode === 'moment')
@@ -228,7 +229,7 @@ export function createHarness({
             }
             case '回顾':
             case 'recap':
-              result = await recap(args)
+              result = await recap({ ...args, polish: body === '润色' })
               break
             case '文档':
             case 'document':
@@ -250,7 +251,7 @@ export function createHarness({
                   '\n目录 ' +
                   dir +
                   '\n' +
-                  (via !== 'web' && db.pref('project.' + s.id)
+                  (via !== 'mac' && db.pref('project.' + s.id)
                     ? '已有项目需要在 Mac 确认。'
                     : '发 /确认 ' + id + ' 开始，或 /取消 ' + id + '。'),
                 { job: id },
@@ -285,7 +286,7 @@ export function createHarness({
             }
             case '读取':
             case '搜索': {
-              need(db.pref('tool.web')!==false,'请先在插件页启用网页读取')
+              need(db.pref('tool.web') !== false, '请先在插件页启用网页读取')
               need(body, '请补充网址或搜索词。')
               result = await browse({ s, body, search: op === '搜索', signal })
               break
@@ -320,31 +321,38 @@ export function createHarness({
               break
             }
             case '订阅': {
-              const all = db.all('SELECT * FROM watches WHERE space=? ORDER BY id DESC', s.id)
-              result = local(
-                all
-                  .map(
-                    (w) =>
-                      w.id +
-                      ' · ' +
-                      w.clock +
+              const web = db
+                .all('SELECT id,clock,prompt,url,enabled FROM watches WHERE space=?', s.id)
+                .map((w) => ({ ...w, label: w.id, title: w.prompt.slice(0, 54) + '\n' + w.url }))
+              const extensions = db
+                .all('SELECT id,clock,slug,input,enabled FROM routines WHERE space=?', s.id)
+                .map((r) => {
+                  const plugin = plugins.active(r.slug)
+                  return {
+                    ...r,
+                    label: 'P' + r.id,
+                    title:
+                      '/' +
+                      (plugin?.manifest.command || r.slug) +
                       ' ' +
-                      (w.enabled ? '' : '已暂停 ') +
-                      w.prompt.slice(0, 54) +
-                      '\n' +
-                      w.url,
-                  )
-                  .join('\n') || '还没有订阅。',
-              )
+                      r.input.slice(0, 80) +
+                      (plugin?.enabled ? '' : ' · 插件已停用'),
+                  }
+                })
+              const lines = [...web, ...extensions]
+                .sort((a, b) => a.clock.localeCompare(b.clock))
+                .map((r) => r.label + ' · ' + r.clock + ' ' + (r.enabled ? '' : '已暂停 ') + r.title)
+              result = local(lines.join('\n') || '还没有订阅。')
               break
             }
             case '暂停':
             case '恢复': {
-              need(
-                db.get('SELECT id FROM watches WHERE space=? AND id=?', s.id, Number(body)),
-                '请确认订阅编号与工作区',
-              )
-              watches.toggle(Number(body), op === '恢复')
+              const parsed = body.match(/^(P?)(\d+)$/i)
+              need(parsed, '请填写 /订阅 中的编号，例如 1 或 P1')
+              const service = parsed[1] ? routines : watches
+              const task = service.get(Number(parsed[2]))
+              need(task.space === s.id, '请确认订阅编号与工作区')
+              service.toggle(task.id, op === '恢复')
               result = local('已' + op + '订阅 ' + body + '。')
               break
             }
@@ -354,6 +362,10 @@ export function createHarness({
       } catch (e) {
         result = local(signal.aborted ? '已停止生成。' : safeError(e), { error: true })
       }
+    // Natural-language commands (including plugin invocations) are local too.
+    // Do not send their raw arguments to the conversation model on the next turn.
+    if (result.meta?.local || result.meta?.error || result.meta?.job || result.meta?.memory)
+      db.run("UPDATE messages SET meta=json_set(meta,'$.local',json('true')) WHERE id=?", source)
     const message = db.say(s, 'assistant', result.body, null, result.meta)
     return { ...result, message }
   }
