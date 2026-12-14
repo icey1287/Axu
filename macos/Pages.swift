@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import SwiftUI
 
 struct PageLayout<Actions: View, Body: View>: View {
@@ -359,8 +360,18 @@ struct SystemTools: View {
             Rule()
             tool(
                 "mac", "本机文件与应用",
-                "查看这台 Mac、查找和阅读文件、在访达中定位或打开应用。分析文件时，相关文件名和文字会交给对话模型。",
+                "查看文件和操作窗口。输入「/电脑」检查辅助功能权限。确认后，指定窗口的文字和控件会交给对话模型。",
                 info.mac, example: "下载里最近有哪些文件？")
+            if info.mac {
+                Quiet("检查窗口操作权限", "hand.raised", tint: .burnt) {
+                    let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+                    if AXIsProcessTrustedWithOptions([key: true] as CFDictionary) {
+                        ws.toast("辅助功能已就绪")
+                    } else {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                    }
+                }
+            }
             Rule()
             tool(
                 "terminal", "终端与文件操作",

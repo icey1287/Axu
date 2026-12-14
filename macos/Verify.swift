@@ -68,6 +68,8 @@
             try await ws.sync()
             try check(
                 ws.snapshot?.system.modelReady == true && ws.snapshot?.system.hasKey == false, "仅配置 Agent 未就绪")
+            let computer = try await ws.link.call("chat", ["space": 3, "text": "/电脑"], as: Reply.self)
+            try check(computer.body.contains("辅助功能"), "窗口操作权限检查没有收到响应")
             let msg = try await ws.link.call("chat", ["space": 3, "text": "来弹一首曲子"], as: Reply.self)
             try check(msg.body == "收到，来弹一首曲子", "无密钥后台聊天失败")
             try await ws.sync()

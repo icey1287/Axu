@@ -414,7 +414,7 @@ private struct Bubble: View {
                             Text(line.at.date.label("HH:mm")).font(.system(size: 11.5)).foregroundStyle(
                                 Color.faint)
                         }.padding(.top, 4)
-                        if let steps = meta.steps, steps.count > 1 {
+                        if let steps = meta.steps, steps.count > 1 || steps.first?.status == "failed" {
                             DisclosureGroup {
                                 ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                                     HStack {
@@ -427,7 +427,7 @@ private struct Bubble: View {
                             } label: {
                                 Text(
                                     "执行了 \(steps.count) 步"
-                                        + (steps.contains { $0.status == "verified" } ? " · 已核对保存结果" : ""))
+                                        + (steps.contains { $0.status == "failed" } ? " · \(steps.filter { $0.status == "failed" }.count) 步未成功" : ""))
                             }.font(.system(size: 12, weight: .medium)).foregroundStyle(Color.leaf)
                         } else if let steps = meta.actions, !steps.isEmpty {
                             Label(steps.joined(separator: "  ›  "), systemImage: "checkmark.circle")

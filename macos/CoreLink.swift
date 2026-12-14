@@ -78,6 +78,7 @@ private struct Packet<T: Decodable>: Decodable { let result: T }
 
 @MainActor
 final class CoreLink {
+    private let computer = ComputerUse()
     private var process: Process?
     private var writer: FileHandle?
     private let writes = DispatchQueue(label: "axu.commands", qos: .userInitiated)
@@ -124,7 +125,18 @@ final class CoreLink {
         } catch { onFailure?(error.localizedDescription) }
     }
     private func received(_ info: TransportEvent, data: Data) {
-        if info.event == "ready" {
+        if info.event == "computer", let key = info.key, let writer,
+            let frame = try? JSONSerialization.jsonObject(with: data) as? Params,
+            let input = frame["input"] as? Params {
+            let writes = self.writes
+            computer.handle(input) { result in
+                writes.async {
+                    guard var data = try? JSONSerialization.data(withJSONObject: ["computer": key, "result": result]) else { return }
+                    data.append(0x0A)
+                    try? writer.write(contentsOf: data)
+                }
+            }
+        } else if info.event == "ready" {
             ready = true
             attempts = 0
             onReady?()

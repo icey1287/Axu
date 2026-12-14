@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { config } from './config.js'
 import { createRuntime } from './runtime.js'
 import { createController } from './controller.js'
+import { computerLink } from './computer-use.js'
 import { safeError } from './errors.js'
 
 process.umask(0o077)
@@ -28,7 +29,9 @@ function changed() {
     if (!stopping) send({ event: 'changed' })
   }, 90)
 }
+const link = computerLink(send)
 const runtime = createRuntime(config, {
+  computer: link.call,
   changed,
   preview: (key, partial) => {
     if (!stopping && !process.stdout.writableNeedDrain) send({ event: 'preview', key, partial })
@@ -41,6 +44,7 @@ async function request(raw) {
   try {
     if (raw.length > 13 * 1024 * 1024) throw Error()
     const message = JSON.parse(raw)
+    if (message.computer) return link.receive(message)
     id = message.id
     if (!Number.isSafeInteger(id) || typeof message.method !== 'string') throw Error()
     const result = await handle(message.method, message.params)

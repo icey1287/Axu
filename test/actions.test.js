@@ -428,6 +428,72 @@ test('单独启动 Chrome 保留回执，要求查询却只启动时明确报告
   assert.match(lookup.body, /没有完成浏览器查询/)
 })
 
+test('本机 Chrome 指定域名只读，确认后导航，模型限流保留摘录', async (t) => {
+  const calls = []
+  const { say, state } = app(
+    t,
+    async () => {
+      throw Error('429')
+    },
+    {
+      computer: async (input) => {
+        calls.push(input)
+        return input.op === 'status'
+          ? { trusted: true }
+          : { items: [{ role: 'AXHeading', label: 'Arena leaderboard public text and rankings 1234' }] }
+      },
+      navigate: async (url) => calls.push(url),
+    },
+  )
+  const query = '你拿我电脑上的谷歌浏览器看看，arena.ai 应该是能访问的'
+  const offer = await say(query)
+  assert.match(offer.body, /https:\/\/arena.ai\//)
+  assert.deepEqual(calls, [{ op: 'status' }])
+  const result = await say('确认')
+  assert.match(result.body, /rankings 1234/)
+  assert.equal(calls[1], 'https://arena.ai/')
+  assert.equal(calls[2].site, 'arena.ai')
+  assert.equal(state.requests.length, 1)
+  assert.equal(state.requests[0].tools, undefined)
+  assert.deepEqual(state.launches, [])
+})
+
+test('没有辅助功能时只创建浏览器待确认任务，不伪装已执行', async (t) => {
+  const { say, db, state } = app(t, async () => '', { computer: async () => ({ trusted: false }) })
+  const query = '你拿我电脑上的谷歌浏览器看看，arena.ai 应该是能访问的'
+  const offer = await say(query)
+  assert.match(offer.body, /辅助功能/)
+  assert.equal(db.get('SELECT status FROM jobs WHERE id=?', offer.meta.job).status, 'pending')
+  assert.equal(state.requests.length, 0)
+  assert.equal(state.sent.length, 0)
+})
+
+test('窗口指令只允许 Mac，输入需要二次确认，取消或关闭权限不得操作', async (t) => {
+  const calls = []
+  const { say, db } = app(t, async () => JSON.stringify({ op: 'click', index: 0 }), {
+    computer: async (input) => {
+      calls.push(input)
+      if (input.op === 'status') return { trusted: true }
+      if (input.op === 'read') return { pid: 14, items: [{ role: 'AXButton', label: '七', token: 'opaque' }] }
+      return { dispatched: true }
+    },
+  })
+  const command = '操作「计算器」点击 7'
+  assert.match((await say(command, wx)).body, /仅限 Mac/)
+  assert.equal(calls.length, 0)
+  for (const mode of ['取消', '关闭', '确认']) {
+    assert.match((await say(command)).body, /当前窗口/)
+    assert.match((await say('确认')).body, /点击「七」/)
+    assert.equal(calls.filter((x) => x.op === 'click').length, 0)
+    if (mode === '关闭') db.pref('tool.mac', false)
+    const result = await say(mode === '取消' ? mode : '确认')
+    if (mode === '关闭') db.pref('tool.mac', true)
+    assert.match(result.body, mode === '确认' ? /重新读取/ : /取消|关闭/)
+  }
+  assert.equal(calls.filter((x) => x.op === 'click').length, 1)
+  assert.equal(calls.at(-1).pid, 14)
+})
+
 test('网页拒绝独立浏览器时保留域名与状态码，只提议桌面查阅', async (t) => {
   const { say, state, db } = app(
     t,
@@ -447,4 +513,147 @@ test('网页拒绝独立浏览器时保留域名与状态码，只提议桌面�
   assert.doesNotMatch(JSON.stringify(answer.meta.steps), /secret/)
   assert.equal(db.get('SELECT status FROM jobs WHERE id=?', answer.meta.job).status, 'pending')
   assert.equal(state.sent.length, 0)
+})
+
+test('本机控件失效后不会重放点击或暴露原生句柄', async (t) => {
+  let count = 0
+  const { say } = app(t, async () => JSON.stringify({ op: 'click', index: 0 }), {
+    computer: async (input) => {
+      if (input.op === 'status') return { trusted: true }
+      if (input.op === 'read')
+        return { pid: 15, items: [{ role: 'AXButton', label: '下一页', token: 'opaque-control' }] }
+      count++
+      throw new UserError('控件已变化')
+    },
+  })
+  await say('操作「预览」点击下一页')
+  const offer = await say('确认')
+  assert.doesNotMatch(JSON.stringify(offer), /opaque-control/)
+  assert.match((await say('确认')).body, /控件已变化/)
+  await say('确认')
+  assert.equal(count, 1)
+})
+
+test('微信收件箱的 Chrome 原话经本人确认才读取，拒绝无关发件人和重复投递', async (t) => {
+  const calls = []
+  const {
+    wx: client,
+    state,
+    db,
+  } = app(
+    t,
+    async ({ text, tools }) => {
+      if (tools) {
+        await tools.browsePage.execute({ url: 'https://arena.ai/' })
+        return '独立浏览器'
+      }
+      assert.match(text, /Arena leaderboard/)
+      return '排行榜已打开'
+    },
+    {
+      api: async ({ endpoint, signal }) => {
+        if (endpoint === 'getupdates')
+          return new Promise((_, reject) =>
+            signal.addEventListener('abort', () => reject(Error()), { once: true }),
+          )
+        return {}
+      },
+      computer: async (input) => {
+        calls.push(input)
+        return input.op === 'status'
+          ? { trusted: true }
+          : { items: [{ role: 'AXHeading', label: 'Arena leaderboard official model rankings' }] }
+      },
+      navigate: async (url) => calls.push(url),
+    },
+  )
+  client.start()
+  const receive = (text, id, user = person.user) =>
+    client.receive({
+      msgs: [
+        {
+          from_user_id: user,
+          to_user_id: person.bot,
+          message_id: id,
+          message_type: 1,
+          context_token: 'fixture',
+          item_list: [{ type: 1, text_item: { text } }],
+        },
+      ],
+    })
+  const last = () => db.get("SELECT body FROM messages WHERE role='assistant' ORDER BY id DESC LIMIT 1")?.body
+  await receive('你拿我电脑上的谷歌浏览器看看，arena.ai 应该是能访问的', 101)
+  assert.match(last(), /确认/)
+  assert.deepEqual(calls, [{ op: 'status' }])
+  await receive('确认', 102, 'stranger')
+  assert.equal(calls.length, 1)
+  await receive('确认', 103)
+  await receive('确认', 103)
+  assert.equal(last(), '排行榜已打开')
+  assert.equal(calls[1], 'https://arena.ai/')
+  assert.equal(calls[2].site, 'arena.ai')
+  assert.equal(calls[2].app, 'com.google.Chrome')
+  assert.equal(calls.length, 3)
+  assert.deepEqual(state.visited, [])
+  assert.equal(state.requests.length, 1)
+})
+
+test('微信缺少辅助功能时不重试独立浏览器，保留本人原话等待桌面确认', async (t) => {
+  const { say, state, db } = app(t, async () => '不应调用模型', {
+    computer: async () => ({ trusted: false }),
+  })
+  const original = '你拿我电脑上的谷歌浏览器看看，arena.ai 应该是能访问的'
+  const offer = await say(original, wx)
+  assert.match(offer.body, /辅助功能/)
+  const job = db.get('SELECT prompt,status FROM jobs WHERE id=?', offer.meta.job)
+  assert.equal(job.prompt, original)
+  assert.equal(job.status, 'pending')
+  assert.equal(state.requests.length, 0)
+  assert.deepEqual(state.sent, [])
+  assert.deepEqual(state.visited, [])
+})
+
+test('微信 Chrome 确认不可跨绑定或在关闭网页读取后生效', async (t) => {
+  const calls = []
+  const { say, db } = app(t, async () => '', {
+    computer: async (input) => {
+      calls.push(input.op)
+      return { trusted: true }
+    },
+    navigate: async () => calls.push('open'),
+  })
+  for (const changed of ['tool.web', 'wx.account']) {
+    assert.match((await say('用 Chrome 看看 arena.ai', wx)).body, /确认/)
+    db.pref(changed, changed === 'tool.web' ? false : { ...person, user: 'changed' })
+    assert.equal((await say('确认', wx)).meta.error, true)
+    db.pref('tool.web', true)
+  }
+  assert.deepEqual(calls, ['status', 'status'])
+})
+
+test('询问窗口操作权限时直接检查当前 Mac 客户端', async (t) => {
+  const calls = []
+  const { say, state } = app(t, async () => '错误 -10827', {
+    computer: async (input) => {
+      calls.push(input)
+      return { trusted: true }
+    },
+  })
+  const reply = await say('你看一下现在打开窗口操作权限了吗')
+  assert.match(reply.body, /辅助功能已就绪/)
+  assert.deepEqual(calls, [{ op: 'status' }])
+  assert.equal(state.requests.length, 0)
+})
+
+test('未授权时给出开关已打开的处理步骤，普通问题不触发检查', async (t) => {
+  const calls = []
+  const { say } = app(t, async () => '普通回答', {
+    computer: async (input) => {
+      calls.push(input)
+      return { trusted: false }
+    },
+  })
+  assert.match((await say('Axu 的辅助功能权限开了吗？')).body, /重新添加/)
+  assert.equal((await say('辅助功能权限有什么用？')).body, '普通回答')
+  assert.deepEqual(calls, [{ op: 'status' }])
 })

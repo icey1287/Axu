@@ -1,6 +1,7 @@
 import { createMedia, recentMedia, mediaCaption } from './media.js'
 import { scheduleLabel } from './schedule.js'
 import { observe, memoryRequest } from './learning.js'
+import { computerTurns } from './computer-use.js'
 import { computerActions } from './computer-actions.js'
 import { createAssistant } from './assistant-tools.js'
 import { classify } from './decision.js'
@@ -80,8 +81,11 @@ export function createHarness({
   launch,
   trash,
   sendExternal,
+  computer,
+  navigate,
 }) {
   const media = createMedia({ db, model, scan, transcribe })
+  const windows = computerTurns({ db, computer, model, navigate })
   const actions = computerActions({ db, trash, sendExternal })
   // Serialize only within a thread. Other spaces and long jobs remain responsive.
   const lanes = new Map()
@@ -281,6 +285,16 @@ export function createHarness({
                   : text,
             onlySave: !!parsed.kind || mode === 'moment',
           })
+        }
+        if (!result && !control && mode === 'auto' && !withMedia && (!parsed.op || parsed.op === '电脑')) {
+          const offerBrowser = (prompt, reason) => {
+            const agent = db.pref('browserAgent.' + s.id) || 'codex'
+            const id = jobs.create(s, agent, prompt, via, null, 'browser')
+            const answer = offerJob({ db, s, via, jobs, id })
+            answer.body = reason + '\n' + answer.body
+            return answer
+          }
+          result = await windows.turn({ text, via, level, config, question, signal, offerBrowser })
         }
         if (!result) assistant = makeAssistant()
         if (level !== 'single') args.assistant = assistant
@@ -564,6 +578,7 @@ export function createHarness({
     busy: () => [...running.keys()],
     stop: (s) => running.get(s.id + '.' + s.thread)?.abort(),
     close: () => {
+      windows.close()
       actions.close()
       for (const entry of running.values()) entry.abort()
     },
