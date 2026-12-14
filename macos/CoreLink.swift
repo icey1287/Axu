@@ -37,7 +37,9 @@ enum LocalRuntime {
         var env = ProcessInfo.processInfo.environment.filter { allow.contains($0.key) }
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         env["AXU_CONFIG"] = home.appendingPathComponent(".env").path
+        env["AXU_READER"] = Bundle.main.executableURL?.path
         #if AXU_CHECK
+            env["HOME"] = home.path
             env["AXU_HOME"] = home.appendingPathComponent("data").path
             env["AXU_PLUGINS"] = home.appendingPathComponent("plugins").path
             env["AXU_PROJECTS"] = home.appendingPathComponent("projects").path

@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { need, safeError, UserError } from './errors.js'
 import { request, origin, readImage, outbound } from './ilink.js'
 
@@ -130,6 +130,33 @@ export function createWeixin({ db, config, submit, api = request, photo = readIm
     reason = ''
     void check(login, code)
   }
+  // Only send to the account confirmed by iLink. A connection check never
+  // queues itself for future delivery, and accepts no recipient or user text.
+  function send(active, text, id) {
+    return api({
+      base: active.base,
+      endpoint: 'sendmessage',
+      token: active.token,
+      signal: live.signal,
+      body: outbound(active.user, active.context, text, id),
+    })
+  }
+  async function testConnection() {
+    const active = account
+    need(active && live && !live.signal.aborted && state !== 'expired', '请先连接微信。')
+    need(active.context, '请先在微信 ClawBot 里给阿序发一句话。')
+    try {
+      await send(
+        active,
+        '这是从 Mac 发来的微信连接测试。可以直接问我「我的电脑上有什么？」或「你现在能联网吗？」',
+        randomUUID(),
+      )
+    } catch (error) {
+      if (error.expired) throw error
+      throw new UserError('微信未确认收到测试消息。请先在微信 ClawBot 里给我发一句话，再试一次。')
+    }
+    need(active === account && !live.signal.aborted, '微信连接已改变。')
+  }
   function notify(owner, body) {
     if (!owner || owner !== channelFor(account)) return
     const chars = Array.from(body.slice(0, 7800))
@@ -152,13 +179,7 @@ export function createWeixin({ db, config, submit, api = request, photo = readIm
         const row = db.get('SELECT * FROM outbox WHERE owner=? ORDER BY id LIMIT 1', owner)
         if (!row) return
         try {
-          await api({
-            base: active.base,
-            endpoint: 'sendmessage',
-            token: active.token,
-            signal: live.signal,
-            body: outbound(active.user, active.context, row.body, owner.slice(3) + '-' + row.id),
-          })
+          await send(active, row.body, owner.slice(3) + '-' + row.id)
           db.run('DELETE FROM outbox WHERE id=?', row.id)
         } catch {
           db.run('UPDATE outbox SET tries=tries+1 WHERE id=?', row.id)
@@ -256,7 +277,8 @@ export function createWeixin({ db, config, submit, api = request, photo = readIm
           })
           const space = db.space(answer.space)
           const links = answer.meta.links
-            ?.slice(0, 3)
+            ?.filter((link) => !answer.body.includes(link.url))
+            .slice(0, 3)
             .map((l) => l.title.slice(0, 40) + ' ' + l.url)
             .join('\n')
           reply =
@@ -353,6 +375,7 @@ export function createWeixin({ db, config, submit, api = request, photo = readIm
     disconnect,
     receive,
     notify,
+    testConnection,
     flush,
     busy: () => draining || flushing,
   }

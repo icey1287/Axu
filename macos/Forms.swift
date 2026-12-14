@@ -147,12 +147,12 @@ struct SettingsForm: View {
                 Rule()
                 link("desktopcomputer", "桌面任务", "开发与浏览器") { ws.present(.executors) }
                 Rule()
-                setting("globe", "网页读取") { Text(info.chrome ? "检测到 Chrome" : "未检测到 Chrome").captioned() }
+                link("switch.2", "系统工具", toolStatus(info)) { ws.present(.tools) }
             }.surface(.white, radius: 13)
             DisclosureGroup("本机数据与模型", isExpanded: $showDetails) {
                 VStack(alignment: .leading, spacing: 8) {
                     if info.modelReady {
-                        Text("阿序会把当前消息和你选择的上下文发给 \(info.service)。原始照片、音频不会发给对话模型。")
+                        Text("阿序会把当前消息和你选择的上下文发给 \(info.service)。查找和分析文件时，可能会发送文件名和相关文字。原始照片、音频不会发给对话模型。")
                     } else {
                         Text("尚未启用对话模型。你可以在本机记事、查找、转谱、制作回忆册。")
                     }
@@ -170,6 +170,12 @@ struct SettingsForm: View {
                 }
             }
         }
+    }
+    func toolStatus(_ info: AppInfo) -> String {
+        let items = [info.web ? "网页读取" : nil, info.mac ? "本机访问" : nil].compactMap {
+            $0
+        }
+        return items.isEmpty ? "管理权限" : items.joined(separator: " · ")
     }
     func setting<C: View>(_ icon: String, _ title: String, @ViewBuilder detail: () -> C) -> some View {
         HStack(spacing: 11) {
@@ -238,6 +244,7 @@ struct WeixinForm: View {
     @EnvironmentObject private var ws: Workspace
     let state: Snapshot
     @State private var wx: Weixin
+    @State private var checked = false
     @State private var code = ""
     @State private var busy = false
     init(state: Snapshot) {
@@ -259,9 +266,11 @@ struct WeixinForm: View {
     private func act(_ op: String) {
         if busy { return }
         busy = true
+        checked = false
         ws.perform {
             defer { busy = false }
             wx = try await ws.link.call("weixin", ["op": op, "code": code], as: Weixin.self)
+            checked = op == "test"
             ws.refresh()
         }
     }
@@ -286,6 +295,14 @@ struct WeixinForm: View {
                         }
                     } else {
                         Push(wx.qr == nil ? "获取二维码" : "刷新二维码", primary: true) { act("pair") }.disabled(busy)
+                    }
+                }
+                if wx.connected && wx.ready && wx.state != "expired" {
+                    if checked {
+                        Label("测试消息已发出，请在微信 ClawBot 查看。", systemImage: "checkmark.circle")
+                            .captioned(.leaf)
+                    } else {
+                        Push("发送测试消息", icon: "paperplane", small: true) { act("test") }.disabled(busy)
                     }
                 }
                 if wx.pending > 0 { Push("重试 \(wx.pending) 条回执") { act("retry") } }
@@ -322,6 +339,8 @@ struct HelpForm: View {
         ("新建旅行空间", "新建一个旅行工作区，叫海边两日"), ("亲历", "记下，在候船厅弹了一首夜曲"),
         ("计划", "计划，明天去海边看日出"), ("共享偏好", "记住我喜欢安静的小店"),
         ("整理回忆册", "把这次旅行整理成一本回忆册"), ("找回话题", "接着聊候船厅"),
+        ("联网查证", "请查一下 Swift 官网，看看最近发布了什么"),
+        ("这台 Mac", "看看我电脑的配置和剩余空间"), ("找文件", "下载里最近有哪些文件？"),
         ("委托开发", "让 Codex 给这个项目增加深色模式"),
         ("加新功能", "帮我加一个功能，记录实习投递进度"), ("插件列表", "有哪些插件？"),
         ("每日统计", "每天晚上九点告诉我这周练了多久"), ("查看更多", "你能做什么？"),

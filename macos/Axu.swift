@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import ServiceManagement
 import SwiftUI
 
@@ -6,6 +7,21 @@ import SwiftUI
 final class AxuDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
     static func main() {
         signal(SIGPIPE, SIG_IGN)
+        if CommandLine.arguments.dropFirst().first == "--axu-pdf-text" {
+            // One document on stdin. Do not launch a window, a second core or a WeChat poller.
+            let input = FileHandle.standardInput.readDataToEndOfFile()
+            guard input.count <= 16 * 1024 * 1024, let pdf = PDFDocument(data: input), !pdf.isLocked else {
+                return
+            }
+            var output = ""
+            for index in 0..<min(100, pdf.pageCount) {
+                guard let page = pdf.page(at: index)?.string, !page.isEmpty else { continue }
+                output += String(page.prefix(120_000 - output.count)) + "\n"
+                if output.count >= 120_000 { break }
+            }
+            FileHandle.standardOutput.write(Data(output.utf8))
+            return
+        }
         let app = NSApplication.shared
         let delegate = AxuDelegate()
         app.delegate = delegate

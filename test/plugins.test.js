@@ -211,3 +211,21 @@ test('说出想法就可开发，用名字和命令改既有插件，不把用�
   assert.equal(special.meta.memory, undefined)
   assert.equal((await h.submit({ text: '#旅行手记', mode: 'plugin' })).space, 1)
 })
+
+test('对话可以查询已启用的插件，查询不会修改插件状态、触发联网或获取其他工作区的记录', async (t) => {
+  const { db, plugins, put } = setup(t)
+  const hash = put(
+    "function run(i,a){if(i.text==='改')a.put('x',2);if(i.text==='请求')a.page('https://example.org');return '值'+(a.get('x')||0)}",
+  )
+  assert.ok(!plugins.queries().some((item) => item.slug === 'demo'))
+  await plugins.enable(hash)
+  assert.ok(plugins.queries().some((item) => item.slug === 'demo'))
+  await plugins.invoke('demo', db.space(1), '改')
+  assert.equal(await plugins.query('demo', db.space(1), '查'), '值2')
+  assert.equal(await plugins.query('demo', db.space(2), '查'), '值0')
+  await assert.rejects(plugins.query('demo', db.space(2), '改'))
+  await assert.rejects(plugins.query('demo', db.space(2), '请求'))
+  assert.equal(await plugins.query('demo', db.space(2), '查'), '值0')
+  plugins.disable('demo')
+  await assert.rejects(plugins.query('demo', db.space(1), '查'), /没有启用/)
+})

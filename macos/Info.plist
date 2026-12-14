@@ -6,8 +6,8 @@
   <key>CFBundleName</key><string>Axu</string>
   <key>CFBundleExecutable</key><string>Axu</string>
   <key>CFBundleIdentifier</key><string>org.axuapp.axu</string>
-  <key>CFBundleVersion</key><string>10100</string>
-  <key>CFBundleShortVersionString</key><string>1.1.0</string>
+  <key>CFBundleVersion</key><string>10201</string>
+  <key>CFBundleShortVersionString</key><string>1.0.0</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -18,5 +18,8 @@
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSMultipleInstancesProhibited</key><true/>
   <key>NSAppleEventsUsageDescription</key><string>阿序通过你确认的任务操作桌面应用。</string>
+  <key>NSDesktopFolderUsageDescription</key><string>按你的要求查找或阅读桌面上的文件。</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>帮你查找最近下载的文件，读取你点名的文档。</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>按你的要求查找、阅读和整理文稿。</string>
 </dict>
 </plist>

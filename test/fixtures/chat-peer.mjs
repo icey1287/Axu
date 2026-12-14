@@ -18,6 +18,17 @@ if (behavior === 'sandbox') {
   assert.throws(() => fs.readFileSync(path.join(root, 'data', 'library.sqlite')), /EPERM|EACCES/)
   assert.match(spawnSync('/usr/bin/true').error?.code || '', /EPERM|EACCES/)
 }
+function fileQuestion(data) {
+  assert.match(data.system, /findFiles/)
+  const haveFile = data.system.includes('~/Downloads/开学.md')
+  const content = data.system.includes('记得带琵琶')
+  if (content) return '要带琵琶。'
+  return JSON.stringify(
+    haveFile
+      ? { axu_tool: 'readFile', input: { path: '~/Downloads/开学.md' } }
+      : { axu_tool: 'findFiles', input: { folder: '下载', keyword: '开学' } },
+  )
+}
 let blockedRequest
 for await (let line of createInterface({ input: process.stdin })) {
   const { method, params: p, id } = JSON.parse(line)
@@ -82,6 +93,13 @@ for await (let line of createInterface({ input: process.stdin })) {
           sessionId,
           update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } },
         })
+      if (behavior === 'tools') {
+        const answer = fileQuestion(data)
+        chunk(answer.slice(0, 3))
+        chunk(answer.slice(3))
+        reply({ stopReason: 'end_turn' })
+        continue
+      }
       chunk('后台')
       chunk(/跟上了吗|书店暗号/.test(data.input) ? JSON.stringify(data) : data.input)
       reply({ stopReason: 'end_turn' })
@@ -119,6 +137,13 @@ for await (let line of createInterface({ input: process.stdin })) {
     const turn = { id: turnId, status: 'inProgress' }
     reply({ turn })
     const event = { threadId: tid, turnId, itemId: 'answer' }
+    if (behavior === 'tools') {
+      const answer = fileQuestion(input)
+      notify('item/agentMessage/delta', { ...event, delta: answer.slice(0, 2) })
+      notify('item/agentMessage/delta', { ...event, delta: answer.slice(2) })
+      notify('turn/completed', { threadId: tid, turn: { ...turn, status: 'completed' } })
+      continue
+    }
     notify('item/agentMessage/delta', { ...event, delta: '收到，' })
     if (behavior === 'slow') continue
     if (behavior === 'tool') {

@@ -1,5 +1,6 @@
 // IPC surface. Only the native parent can write to this child's stdin.
 // Model responses, plugins, and Weixin messages never enter this dispatcher.
+import { checkReferences, createMac } from './mac.js'
 import { z } from 'zod'
 import { existsSync, mkdirSync } from 'node:fs'
 import { agentIDs, agentList, inspectAgent, agentChat } from './chat-agents.js'
@@ -46,6 +47,7 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
   const preferences = () => ({
     name: db.pref('displayName') || '',
     web: db.pref('tool.web') !== false,
+    mac: db.pref('tool.mac') !== false,
     music: db.pref('tool.music') !== false,
     ...publicModels(config),
     needsSetup: config.backend === 'offline' && !db.pref('setupSeen'),
@@ -253,8 +255,25 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
         return yes
       },
     ],
+    revealResult: [
+      z.object({ ...scope, id: pos, index: z.number().int().min(0).max(39) }),
+      async (p) => {
+        const s = spaceOf(p)
+        const row = db.get(
+          "SELECT meta FROM messages WHERE id=? AND role='assistant' AND space=? AND thread=?",
+          p.id,
+          s.id,
+          s.thread,
+        )
+        const meta = JSON.parse(need(row, '这个文件已经不在列表里。').meta)
+        checkReferences(meta, jobs, s)
+        const path = need(meta.files?.[p.index]?.path, '这个文件已经不在列表里。')
+        await createMac({ db, config, jobs, s }).reveal(path)
+        return yes
+      },
+    ],
     tool: [
-      z.object({ key: z.enum(['web', 'music']), enabled: bool }),
+      z.object({ key: z.enum(['web', 'music', 'mac']), enabled: bool }),
       (p) => {
         db.pref('tool.' + p.key, p.enabled)
         return yes
@@ -421,7 +440,7 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
     ],
     weixin: [
       z.object({
-        op: z.enum(['pair', 'verify', 'status', 'disconnect', 'retry']),
+        op: z.enum(['pair', 'verify', 'status', 'disconnect', 'retry', 'test']),
         code: z.string().optional(),
       }),
       async (p) => {
@@ -429,6 +448,7 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
         if (p.op === 'verify') wx.verify(p.code)
         if (p.op === 'disconnect') wx.disconnect()
         if (p.op === 'retry') await wx.flush()
+        if (p.op === 'test') await wx.testConnection()
         return safeWX(wx, true)
       },
     ],

@@ -1,6 +1,6 @@
 {
   "name": "axu-local",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -43,7 +43,9 @@
     "ai": "6.0.347",
     "fast-xml-parser": "5.12.1",
     "fflate": "0.8.4",
+    "htmlparser2": "12.0.0",
     "ipaddr.js": "2.5.0",
+    "p-limit": "2.3.0",
     "playwright-core": "1.66.0",
     "qrcode": "1.5.4",
     "quickjs-emscripten-core": "0.31.0",

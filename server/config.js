@@ -14,6 +14,7 @@ const env = { ...saved, ...process.env }
 const desktopCLI = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
 export const config = {
   ...modelConfig(saved, process.env),
+  reader: process.env.AXU_READER,
   home: resolve(root, env.AXU_HOME || library),
   settingsFile: file,
   chatBinaries: { codex: env.AXU_CHAT_CODEX, dsh: env.AXU_CHAT_DSH, agy: env.AXU_CHAT_AGY },

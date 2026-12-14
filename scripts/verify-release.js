@@ -60,6 +60,8 @@ for (const dep of [
   '@agentclientprotocol/sdk',
   'quickjs-emscripten-core',
   'playwright-core',
+  'htmlparser2',
+  'p-limit',
 ])
   assert(thirdParty.includes(dep))
 assert(

@@ -1,6 +1,9 @@
 import { canChat } from './model-settings.js'
+import pLimit from 'p-limit'
 import { XMLParser } from 'fast-xml-parser'
 import { childEnvironment, executable } from './desktop.js'
+import { getPublic } from './web-request.js'
+import { staticPage, dynamicSite, readable, decodePage } from './static-page.js'
 import { publicURL, resolvePublic, tunnel } from './network.js'
 import { need, UserError, safeError } from './errors.js'
 import { complete, modelError } from './model.js'
@@ -119,18 +122,44 @@ async function inspectPage(page, url) {
     { billing, video },
   )
   if (billing) need(result.links.length, '未读到该 UP 主的视频列表，可能需要登录或站点限制了访问。')
-  need(
-    result.text.trim().length >= 12 &&
-      !/安全验证|验证码用于|Unfortunately, bots|访问受限|异常请求|Just a moment|captcha|人机验证|sign in to continue|verify you are human|请先登录/i.test(
-        result.title + ' ' + result.text.slice(0, 250),
-      ),
-    '网页需要验证、登录或没有可读内容',
-  )
+  readable(result.text, result.title)
+  need(result.text.trim().length >= 12, '网页没有可读内容。')
   return result
 }
 export async function readPublic(c, input, signal, { domains } = {}) {
   const u = publicURL(input)
-  const chrome = need(executable(c.chrome), '找不到 Chrome，请设置 AXU_CHROME')
+  if (domains) need(domains.includes(u.hostname), '域名未获授权')
+  if (!dynamicSite(u.hostname)) {
+    try {
+      const timeout = AbortSignal.timeout(8500)
+      const resource = await getPublic(u.href, {
+        accept:
+          'text/html, application/xhtml+xml, application/rss+xml, application/atom+xml, application/xml, text/plain',
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        domains,
+        maxBytes: 4 * 1024 * 1024,
+        redirects: 5,
+      })
+      const { type, url } = resource
+      const raw = decodePage(resource)
+      if (
+        /(?:application|text)\/(?:rss\+|atom\+)?xml\b/i.test(type) ||
+        /^\s*<\?xml[\s\S]{0,180}<(?:rss|feed)\b/i.test(raw)
+      )
+        return parseFeed(raw, url)
+      if (/^text\/plain/i.test(type))
+        return { title: new URL(url).hostname, url, text: raw.slice(0, 26000), links: [], format: 'text' }
+      need(/html/i.test(type), '暂时只支持网页、纯文本和 RSS。')
+      const article = await staticPage(raw, url)
+      signal?.throwIfAborted()
+      if (article) return article
+    } catch (error) {
+      signal?.throwIfAborted()
+      // Honor access controls, disallowed redirects and unsupported formats.
+      if (error instanceof UserError || !executable(c.chrome)) throw pageError(error, u.hostname)
+    }
+  }
+  const chrome = need(executable(c.chrome), '这个页面需要浏览器加载。请先在 Mac 上安装 Google Chrome。')
   await resolvePublic(u.hostname.replace(/^\[|\]$/g, ''))
   signal?.throwIfAborted()
   const proxy = await tunnel()
@@ -191,7 +220,7 @@ export async function readPublic(c, input, signal, { domains } = {}) {
     return await inspectPage(page, page.url())
   } catch (e) {
     signal?.throwIfAborted()
-    throw new UserError(safeError(e, '网页未能打开。请检查网络、Chrome 和该网页是否允许公开访问。'))
+    throw pageError(e, u.hostname)
   } finally {
     signal?.removeEventListener('abort', close)
     await close()
@@ -199,19 +228,53 @@ export async function readPublic(c, input, signal, { domains } = {}) {
   }
 }
 
+export function pageError(error, host) {
+  if (error instanceof UserError) return error
+  const detail = error?.message || ''
+  if (error?.name === 'TimeoutError' || /ERR_(?:CONNECTION_)?TIMED_OUT/.test(detail))
+    return new UserError('打开 ' + host + ' 超时。可以稍后再试，或换一个来源。')
+  if (/ERR_CERT_|ERR_SSL_/.test(detail)) return new UserError(host + ' 的安全连接未能通过验证，请核对网址。')
+  if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED/.test(detail))
+    return new UserError('这台 Mac 的网络刚刚断开或切换了，请稍后再试。')
+  if (/ERR_TUNNEL_CONNECTION_FAILED|ERR_CONNECTION_|ERR_NAME_NOT_RESOLVED/.test(detail))
+    return new UserError('没能连接到 ' + host + '，请核对网址或换一个来源。')
+  if (/browserType.launch|Failed to launch/.test(detail))
+    return new UserError('没有启动 Google Chrome，请在 Mac 上检查它能否打开。')
+  return new UserError('没有读到 ' + host + ' 的公开内容，请检查网页是否需要登录。')
+}
+
 export function sources(page) {
-  return [page, ...page.links]
+  return (page.search ? page.links : [page, ...page.links])
+    .filter((item) => {
+      try {
+        return Boolean(publicURL(item.url))
+      } catch {
+        return false
+      }
+    })
     .filter((v, i, a) => a.findIndex((l) => l.url === v.url) === i)
     .slice(0, 9)
-    .map(({ title, url }) => ({ title: title || url, url }))
+    .map(({ title, url }) => ({ title: String(title || url).slice(0, 180), url }))
 }
-export async function summarizePage(c, page, prompt, signal, model = complete) {
-  const label =
+// Search and feeds point to entries. For an article, navigation links are
+// useful to the reader tool but are not sources for what was just read.
+export function citations(page) {
+  const links = sources(page)
+  if (page.search || ['feed', 'bilibili'].includes(page.format)) return links
+  return links.filter((link) => link.url === page.url)
+}
+
+export function evidence(page) {
+  return (
     {
       description: '仅根据视频标题与公开简介，未获取字幕。',
       subtitles: '根据网页可见字幕与简介。',
       bilibili: '根据公开投稿标题，未获取视频正文。',
     }[page.format] || ''
+  )
+}
+export async function summarizePage(c, page, prompt, signal, model = complete) {
+  const label = evidence(page)
   let text = page.text.slice(0, 1300)
   if (canChat(c))
     try {
@@ -237,34 +300,63 @@ export async function summarizePage(c, page, prompt, signal, model = complete) {
   return [label, text].filter(Boolean).join('\n\n')
 }
 
-export function createBrowser(config, read = readPublic, model = complete) {
-  return async ({ body, search, signal }) => {
-    let page, prompt
-    if (search) {
-      prompt = body.slice(0, 240)
-      for (const prefix of [
-        'https://cn.bing.com/search?format=rss&q=',
-        'https://html.duckduckgo.com/html/?q=',
-      ]) {
-        try {
-          const result = await read(config, prefix + encodeURIComponent(prompt), signal)
-          if (result.links.length) {
-            page = result
-            break
-          }
-        } catch {
-          signal?.throwIfAborted()
-        }
+export function createBrowser(config, reader = readPublic, model = complete) {
+  const pages = pLimit(2)
+  const read = (c, url, signal) =>
+    pages(() => {
+      signal?.throwIfAborted()
+      return reader(c, url, signal)
+    })
+  async function fetchPage({ body, search, signal }) {
+    signal?.throwIfAborted()
+    if (!search) return read(config, publicURL(body).href, signal)
+    let problem
+    for (const prefix of [
+      'https://cn.bing.com/search?format=rss&q=',
+      'https://html.duckduckgo.com/html/?q=',
+    ]) {
+      try {
+        const result = await read(config, prefix + encodeURIComponent(body.slice(0, 240)), signal)
+        if (sources({ ...result, search: true }).length) return { ...result, search: true }
+      } catch (error) {
+        signal?.throwIfAborted()
+        problem = error
       }
-      need(page, '搜索服务未返回公开结果。可以用 /读取 加具体网址。')
-    } else {
-      const [url, ...rest] = body.split(/\s+/)
-      prompt = rest.join(' ') || '请总结主要信息，保留重要日期和细节。'
-      page = await read(config, url, signal)
     }
-    return {
-      body: await summarizePage(config, page, prompt, signal, model),
-      meta: { links: sources(page), local: true },
-    }
+    if (problem instanceof UserError && problem.message.includes('Chrome')) throw problem
+    throw new UserError('这次没有搜到可用的公开结果。换个关键词，或直接发给我网页链接。')
   }
+  async function browse({ body, search, signal, config: snapshot = { ...config }, modelIssue }) {
+    const [url, ...rest] = body.split(/\s+/)
+    const prompt = search ? body.slice(0, 240) : rest.join(' ') || '请总结主要信息，保留重要日期和细节。'
+    const page = await fetchPage({ body: search ? prompt : url, search, signal })
+    const meta = { links: citations(page), local: true, actions: [search ? '联网搜索' : '阅读网页'] }
+    if (!modelIssue) {
+      try {
+        return { body: await summarizePage(snapshot, page, prompt, signal, model), meta }
+      } catch (error) {
+        signal?.throwIfAborted()
+        modelIssue = safeError(error, '暂时无法生成摘要')
+      }
+    }
+    // A page that was actually read is still useful if only the summary failed.
+    const lead = search ? '已找到以下公开来源。' : '已打开「' + page.title.slice(0, 100) + '」。'
+    const excerpt = search ? '' : '\n\n原文摘录\n' + page.text.slice(0, 420)
+    return { body: lead + modelIssue.replace(/[。]+$/, '') + '。' + excerpt, meta: { ...meta, error: true } }
+  }
+  async function check(signal) {
+    let issue
+    for (const url of ['https://www.swift.org/', 'https://example.com/']) {
+      const timeout = AbortSignal.timeout(9000)
+      try {
+        return await read(config, url, signal ? AbortSignal.any([signal, timeout]) : timeout)
+      } catch (error) {
+        signal?.throwIfAborted()
+        if (error instanceof UserError && error.message.includes('Chrome')) throw error
+        issue = error
+      }
+    }
+    throw new UserError('两个公开测试页都没打开。' + safeError(issue, '请检查这台 Mac 的网络后再试。'))
+  }
+  return Object.assign(browse, { fetchPage, check })
 }

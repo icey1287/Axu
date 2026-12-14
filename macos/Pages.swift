@@ -198,7 +198,7 @@ struct PluginMark: View {
     var icon: String {
         [
             "practice": "pianokeys", "collection": "bookmark", "brief": "envelope", "web": "globe",
-            "music": "music.note",
+            "music": "music.note", "mac": "macbook",
         ]["\(slug)"] ?? "puzzlepiece.extension"
     }
     var body: some View {
@@ -254,10 +254,7 @@ struct PluginsPage: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 Text("系统工具").font(.system(size: 16, weight: .semibold))
-                Rule()
-                tool("web", "网页读取", "公开网页、RSS、搜索和更新提醒", state.system.web)
-                Rule()
-                tool("music", "音频转谱", "本地从录音提取 MIDI", state.system.music)
+                SystemTools(info: state.system)
             }.padding(.top, 10)
         }
     }
@@ -289,12 +286,40 @@ struct PluginsPage: View {
             }
         }.frame(height: 143).padding(17).surface()
     }
-    private func tool(_ key: String, _ title: String, _ caption: String, _ on: Bool) -> some View {
+}
+
+struct SystemTools: View {
+    @EnvironmentObject private var ws: Workspace
+    let info: AppInfo
+    var examples = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Rule()
+            tool(
+                "web", "网页读取",
+                info.chrome ? "搜索公开资料、打开原文、读取 RSS 和检查订阅更新。" : "可读取公开网页和 RSS。需要运行网页脚本时，请安装 Google Chrome。",
+                info.web, example: "帮我查一下 Swift 官网最近发布了什么")
+            Rule()
+            tool(
+                "mac", "本机文件与应用",
+                "查看这台 Mac、查找和阅读文件、在访达中定位或打开应用。分析文件时，相关文件名和文字会交给对话模型。",
+                info.mac, example: "下载里最近有哪些文件？")
+            Rule()
+            tool("music", "音频转谱", "在 Mac 上从录音提取音符，导出 MIDI。", info.music)
+        }
+    }
+    private func tool(_ key: String, _ title: String, _ caption: String, _ on: Bool, example: String? = nil)
+        -> some View
+    {
         HStack(spacing: 12) {
             PluginMark(slug: key)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.system(size: 14, weight: .medium))
-                Text(caption).captioned()
+                Text(caption).captioned().fixedSize(horizontal: false, vertical: true)
+                if examples, on, let example {
+                    Quiet(example, "arrow.up.right", tint: .burnt) { ws.insert(example) }
+                        .help("带到对话里试试")
+                }
             }
             Spacer()
             Toggle(title, isOn: Binding(get: { on }, set: { ws.setTool(key, $0) })).labelsHidden().toggleStyle(

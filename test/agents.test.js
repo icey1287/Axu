@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseEnv } from 'node:util'
@@ -13,6 +13,8 @@ import { modelConfig } from '../server/model-settings.js'
 function app(t, behavior = 'normal', runAgent) {
   const root = mkdtempSync(join(tmpdir(), 'axu-agent-test-'))
   const settingsFile = join(root, '.env')
+  mkdirSync(join(root, 'Downloads'))
+  writeFileSync(join(root, 'Downloads', '开学.md'), '记得带琵琶')
   writeFileSync(settingsFile, '')
   const binary = join(root, 'chat-agent.mjs')
   const peer = readFileSync(new URL('./fixtures/chat-peer.mjs', import.meta.url), 'utf8')
@@ -27,6 +29,8 @@ function app(t, behavior = 'normal', runAgent) {
     const config = {
       ...modelConfig(parseEnv(readFileSync(settingsFile, 'utf8'))),
       home: join(root, 'data'),
+      userHome: root,
+      appFolders: [],
       projects: join(root, 'projects'),
       settingsFile,
       chatBinaries: { codex: binary, dsh: binary, agy: binary },
@@ -242,4 +246,20 @@ test('退出时也会停止连接检测，清理未完成的临时进程', async
     }),
   ])
   assert.equal(outcome.status, 'installed')
+})
+
+test('同一文件查询跨 App Server 和 ACP，微信和 Mac 都能在无密钥时完成两步调用', async (t) => {
+  const { call, wechat, previews } = app(t, 'tools')
+  for (const backend of ['codex', 'dsh', 'agy']) {
+    await use(call, backend)
+    const text = '帮我从下载里找开学的文件，读一下，告诉我要带什么'
+    const answer = backend === 'dsh' ? await wechat(text) : await ask(call, text)
+    assert.equal(answer.body, '要带琵琶。', backend + ' ' + answer.body)
+    assert.deepEqual(answer.meta.actions, ['查找文件', '阅读文件'])
+  }
+  assert.doesNotMatch(JSON.stringify(previews), /axu_tool|findFiles|readFile/)
+  const state = await call('state')
+  assert.equal(state.history.length, 6)
+  assert.equal(state.jobs.length, 0)
+  assert.equal(state.system.hasKey, false)
 })

@@ -174,3 +174,35 @@ test('微信说停止生成立即打断本人的后台回复，不排到生成�
     await pending
   }
 })
+
+test('在 Mac 测试微信连接仅发给扫码人，失败不重复发送、无待发消息和私聊内容', async (t) => {
+  const ctx = fixture(t)
+  ctx.db.pref('wx.account', { ...user, context: 'reply' })
+  const sent = []
+  const wx = createWeixin({
+    ...ctx,
+    api: async ({ endpoint, body, signal }) => {
+      if (endpoint === 'getupdates') return blocked(signal)
+      assert.equal(endpoint, 'sendmessage')
+      sent.push(body.msg)
+      if (sent.length > 1) throw Error('unavailable')
+    },
+  })
+  await assert.rejects(wx.testConnection(), /请先连接微信/)
+  wx.start()
+  try {
+    await wx.testConnection('somebody', 'PRIVATE')
+    assert.equal(sent[0].to_user_id, 'me')
+    assert.equal(sent[0].context_token, 'reply')
+    assert.match(sent[0].item_list[0].text_item.text, /微信连接测试/)
+    assert.doesNotMatch(JSON.stringify(sent), /PRIVATE|somebody/)
+    await assert.rejects(wx.testConnection(), /微信未确认/)
+    assert.equal(wx.status().pending, 0)
+    assert.equal(ctx.db.all('select * from messages').length, 0)
+    wx.disconnect()
+    await assert.rejects(wx.testConnection(), /请先连接微信/)
+    assert.equal(sent.length, 2)
+  } finally {
+    wx.close()
+  }
+})

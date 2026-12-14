@@ -1,3 +1,4 @@
+import { createAssistant } from './assistant-tools.js'
 import { classify } from './decision.js'
 import { contextWords, developmentRequest, naturalAction, schedules, workspaceWords } from './language.js'
 import { pluginAction } from './plugin-actions.js'
@@ -14,6 +15,7 @@ const guide = [
   '「写一份海边两日攻略」「把这次旅行整理成一本回忆册」',
   '「有哪些插件？」「帮我做一个旅行记账插件」',
   '「每天晚上九点告诉我这周练了多久」「看看我的订阅」「暂停练琴提醒」',
+  '「杭州明天要带伞吗？」「看一下我的电脑配置」「下载里最近有哪些文件？」「总结第二个」',
   '「让 Codex 写一个节拍器」「打开浏览器查一下实习岗位」「看看任务进度」',
   '等我问要不要开始时，说「好」或「算了」就行。微信里说「停止生成」可以打断回复。',
 ].join('\n')
@@ -127,6 +129,7 @@ export function createHarness({
   routines,
   preview,
   router = classify,
+  launch,
 }) {
   // Serialize only within a thread. Other spaces and long jobs remain responsive.
   const lanes = new Map()
@@ -258,6 +261,8 @@ export function createHarness({
                 preview(s.id + '.' + s.thread, partial)
               }
         const args = { db, s, text, before: source, config, signal, model, range, level, onText }
+        const assistant = createAssistant({ ...args, via, browse, plugins, jobs, launch })
+        if (level !== 'single') args.assistant = assistant
         if (!control && !literal && mode === 'auto') result = taskReply({ db, s, via, jobs, text, question })
         if (!control && !literal && !result)
           result = await pluginAction({
@@ -284,6 +289,7 @@ export function createHarness({
         // A plain independent question does not pass through classification,
         // automatic travel capture or model-selected tools.
         if (!result && !op && level === 'single') op = 'chat'
+        if (!result && !op && mode === 'auto' && !developmentRequest(text)) result = await assistant.direct()
         if (!result && !op) {
           const noQuestion =
             !/[?？]|请问|如何|推荐|怎么|哪里|什么|会不会|有没有|打算|准备|想去|明天|预计|计划|能否|如果|吗[。！!]*$/.test(
@@ -294,15 +300,10 @@ export function createHarness({
             /(刚才|刚刚|刚到|去了|吃了|喝了|走过|看到了|拍了|逛了|住在|到达了|路过了|今天.{0,18}了)/.test(
               text,
             )
-          if (level === 'space' && s.type === 'travel' && lived) result = save('moment', text)
-          else if (developmentRequest(text)) op = 'coding'
-          else if (/^(?:帮我|请)?(?:搜一下|搜索|查一下|帮我搜|上网查)/.test(text)) {
-            op = '搜索'
-            body = text.replace(/^(?:帮我|请)?(?:搜一下|搜索|查一下|帮我搜|上网查)\s*/, '')
-          } else if (text.startsWith('https://')) {
-            op = '读取'
-            body = text
-          } else op = await router(config, text, signal)
+          if (developmentRequest(text)) op = 'coding'
+          else if (assistant.request.active || assistant.request.web) op = 'chat'
+          else if (level === 'space' && s.type === 'travel' && lived) result = save('moment', text)
+          else op = await router(config, text, signal)
           signal.throwIfAborted()
           if (op === 'plugin' && (!plugins || !/(?:插件|功能|阿序)/.test(text))) op = 'chat'
           if (op === 'plugin') {
@@ -432,9 +433,7 @@ export function createHarness({
             }
             case '读取':
             case '搜索': {
-              need(db.pref('tool.web') !== false, '请先在插件页启用网页读取')
-              need(body, '请补充网址或搜索词。')
-              result = await browse({ s, body, search: op === '搜索', signal })
+              result = await assistant.explicit(body, op === '搜索')
               break
             }
             case '定时': {

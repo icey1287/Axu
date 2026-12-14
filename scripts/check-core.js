@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve as absolute } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -112,6 +112,21 @@ try {
     console.log('首次设置 ✓  无密钥后台对话 ✓  切换后端与临时会话 ✓')
   }
   const ask = (text) => call('chat', { space: 2, text })
+  if (!account) {
+    // This process has an isolated HOME. Never use a signed-in user's real files.
+    const downloads = join(dir, 'Downloads')
+    mkdirSync(downloads, { recursive: true })
+    writeFileSync(join(downloads, '排练时间.txt'), '周二早上十点，在小礼堂。')
+    const found = await ask('帮我看看下载文件夹里的文件')
+    assert.equal(found.meta.files?.[0].name, '排练时间.txt', found.body.slice(0, 80))
+    const excerpt = await ask('读一下第一份')
+    assert.match(excerpt.body, /周二早上十点/)
+    assert.deepEqual(excerpt.meta.actions, ['阅读文件'])
+    await call('tool', { key: 'mac', enabled: false })
+    assert.match((await ask('看看电脑配置')).body, /本机访问已关闭/)
+    await call('tool', { key: 'mac', enabled: true })
+    console.log('本机文件 ✓  连续追问 ✓  工具开关 ✓')
+  }
   const reply = await ask('今天练琴 20 分钟 音阶')
   assert.match(reply.body, /20 分钟/)
   const event = await ask('记下 在候船厅弹了夜曲')
@@ -124,7 +139,7 @@ try {
   if (online) {
     await call('chat', { space: 1, text: '偏好 我喜欢巴赫' })
     const res = await ask('我在候船厅弹了什么？我喜欢哪位作曲家？限两句话。')
-    assert(!res.meta.error, '模型对话没有正常返回')
+    assert(!res.meta.error, '模型对话没有正常返回。' + res.body.slice(0, 95))
     assert(res.body.includes('夜曲') && res.body.includes('巴赫'), '未找回指定的两段记忆')
     const saved = await call('doc', { space: 2, title: '书店暗号', body: '书店暗号是橘子电车。' })
     const found = await ask('请搜索“书店暗号”这四个字，用找到的文档回答暗号。')
@@ -133,9 +148,15 @@ try {
     console.log('流式对话 ✓  跨区偏好 ✓  本机文档检索 ✓')
   }
   if (web) {
-    const result = await ask('/读取 https://example.com/')
-    assert.equal(result.meta.links?.[0]?.url, 'https://example.com/', result.body.slice(0, 100))
-    console.log('按需启动本机浏览器 ✓  HTTPS 公开页面 ✓')
+    const result = await ask('你现在能联网吗？')
+    assert.match(
+      result.meta.links?.[0]?.url || '',
+      /^https:\/\/(?:www\.swift\.org|example\.com)\//,
+      result.body.slice(0, 100),
+    )
+    const page = await ask('帮我读一下 ' + result.meta.links[0].url)
+    assert.ok(!page.meta.error && page.meta.actions?.includes('阅读网页'), page.body.slice(0, 100))
+    console.log('实际联网检查 ✓  HTTPS 公开页面 ✓')
   }
 } finally {
   child.stdin.end()

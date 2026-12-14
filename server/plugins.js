@@ -23,7 +23,7 @@ import { z } from 'zod'
 import { need, safeError, UserError } from './errors.js'
 import { readPublic } from './browser.js'
 import { publicURL } from './network.js'
-import { readJSON } from './web-json.js'
+import { readJSON } from './web-request.js'
 import { runIsolated } from './sandbox.js'
 import { complete } from './model.js'
 import { stamp } from './context.js'
@@ -334,7 +334,7 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
     }
   }
   const queues = new Map()
-  async function execute(item, s, text, { preview = false, signal } = {}) {
+  async function execute(item, s, text, { preview = false, readOnly = false, signal } = {}) {
     const { slug, manifest, code } = item
     const writes = new Map(),
       notes = [],
@@ -343,6 +343,7 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
     const label = manifest.name
     const input = { text, space: s.name, now: stamp(Date.now()), preview }
     const run = async (method, args, abort) => {
+      if (readOnly) need(['get', 'recall'].includes(method), '这项操作会产生变更，请直接告诉阿序要做什么。')
       need(
         Object.hasOwn(perms, method) && manifest.permissions.includes(perms[method]),
         '插件未获得对应权限 · ' + method,
@@ -413,7 +414,7 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
     const body = await runIsolated(code, input, run, signal)
     signal?.throwIfAborted()
     const meta = { plugin: slug, version: manifest.version, local: true }
-    if (!preview)
+    if (!preview && !readOnly)
       db.atomic(() => {
         const live = active(slug)
         need(live?.enabled && live.hash === item.hash, '插件已经停用或升级，这次写入已撤销')
@@ -519,6 +520,24 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
       if (queues.get(key) === request) queues.delete(key)
     }
   }
+  function queries() {
+    return load().map(({ slug, manifest: m }) => ({
+      slug,
+      name: m.name,
+      description: m.description,
+      examples: [
+        ...new Set((m.phrases || []).filter((p) => !p.say.includes('{内容}')).map((p) => p.input)),
+      ].slice(0, 4),
+    }))
+  }
+  async function query(slug, s, text, signal) {
+    const item = active(slug)
+    need(item?.enabled, '这个插件目前没有启用。')
+    const reply = await execute(item, s, text, { signal, readOnly: true })
+    const current = active(slug)
+    need(current?.enabled && current.hash === item.hash, '插件已停用或变化，请重新查询。')
+    return reply.body
+  }
   function brief(slug, task) {
     const rules = readFileSync(join(repo, 'docs', 'plugin-sdk.md'), 'utf8')
     const prior = fingerprint(slug) ? source(slug) : null
@@ -584,6 +603,8 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
     pathFor,
     match,
     invoke,
+    queries,
+    query,
     enable,
     disable,
     rollback,

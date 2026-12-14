@@ -27,6 +27,7 @@ struct Topic: Decodable {
     var key: String { "\(space).\(id)" }
 }
 struct Citation: Decodable, Hashable { let title, url: String }
+struct LocalReference: Decodable { let name, path: String }
 struct Metadata: Decodable {
     let via, kind, plugin: String?
     let memory, job, doc: Int?
@@ -35,6 +36,8 @@ struct Metadata: Decodable {
     let historyCount: Int?
     let refs, context, documents: [Int]?
     let links: [Citation]?
+    let actions: [String]?
+    let files: [LocalReference]?
 }
 struct ChatLine: Decodable, Identifiable {
     let id: Int
@@ -203,7 +206,7 @@ struct AppInfo: Decodable {
     let name, model, base, router, routerModel, routerBase, data, pluginPath, cwd: String
     let backend, agentModel, codeAgent, browserAgent: String
     let providers: [Provider]
-    let hasKey, hasRouterKey, modelReady, needsSetup, web, music, chrome, codex, agy, custom: Bool
+    let hasKey, hasRouterKey, modelReady, needsSetup, web, mac, music, chrome, codex, agy, custom: Bool
     var service: String {
         switch backend {
         case "codex": return "Codex"
@@ -333,7 +336,7 @@ struct Draft {
     var picture: Data?
 }
 enum Panel {
-    case space, search, history, settings, project, wechat, help, executors
+    case space, search, history, settings, tools, project, wechat, help, executors
     case models(Bool)
     case memory(Memory?, Category, Bool)
     case recap

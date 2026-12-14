@@ -14,6 +14,7 @@ struct Overlay: View {
         case .models(let first):
             return (first ? "你好，我是阿序" : "对话模型", "sparkles", "", 612)
         case .executors: return ("桌面任务", "desktopcomputer", "当前工作区 · " + state.space.name, 530)
+        case .tools: return ("系统工具", "switch.2", "微信和 Mac 共用这些设置，改动立即生效。", 560)
         case .settings: return ("设置", "slider.horizontal.3", "", 560)
         case .project: return ("项目目录", "folder", "当前工作区 · " + state.space.name, 520)
         case .wechat: return ("微信 ClawBot", "bubble.left.and.bubble.right", "Mac 主动连接腾讯 iLink，无需公网服务器。", 450)
@@ -97,6 +98,7 @@ struct Overlay: View {
         case .history, .search: SearchForm(state: state)
         case .models(let first): ModelForm(info: state.system, welcome: first)
         case .executors: ExecutorsForm(state: state)
+        case .tools: SystemTools(info: state.system, examples: true)
         case .settings: SettingsForm(state: state)
         case .project: ProjectForm(state: state)
         case .wechat: WeixinForm(state: state)

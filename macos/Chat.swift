@@ -390,6 +390,11 @@ private struct Bubble: View {
                             Text(line.at.date.label("HH:mm")).font(.system(size: 11.5)).foregroundStyle(
                                 Color.faint)
                         }.padding(.top, 4)
+                        if let steps = meta.actions, !steps.isEmpty {
+                            Label(steps.joined(separator: "  ›  "), systemImage: "checkmark.circle")
+                                .font(.system(size: 12, weight: .medium)).foregroundStyle(Color.leaf)
+                                .accessibilityLabel("已完成" + steps.joined(separator: "，"))
+                        }
                         MarkdownText(line.body).foregroundStyle(meta.error == true ? Color.clay : Color.ink)
                         if let job = state.jobs.first(where: { $0.id == meta.job }),
                             job.active || meta.background == true
@@ -405,6 +410,20 @@ private struct Bubble: View {
                             Push("打开《" + doc.title + "》", icon: "doc.text", small: true) {
                                 ws.present(.reader(doc.id))
                             }
+                        }
+                        if let files = meta.files, !files.isEmpty, state.system.mac {
+                            DisclosureGroup("在访达中查看（\(files.count)）") {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    ForEach(Array(files.enumerated()), id: \.offset) { index, file in
+                                        Quiet(file.name, "folder", tint: .dusk) {
+                                            var args = state.space.params
+                                            args["id"] = line.id
+                                            args["index"] = index
+                                            ws.change("revealResult", args)
+                                        }.help(file.path)
+                                    }
+                                }.padding(.top, 4)
+                            }.font(.system(size: 12.5)).foregroundStyle(Color.dusk)
                         }
                         if let links = meta.links {
                             ForEach(Array(links.prefix(6).enumerated()), id: \.offset) { _, item in

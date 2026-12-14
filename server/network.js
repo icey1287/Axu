@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { connect } from 'node:net'
 import { once } from 'node:events'
 import ipaddr from 'ipaddr.js'
-import { need } from './errors.js'
+import { need, UserError } from './errors.js'
 
 export function publicAddress(ip) {
   if (!ipaddr.isValid(ip)) return false
@@ -26,9 +26,25 @@ export function publicURL(input) {
   return u
 }
 export async function resolvePublic(host, resolve = lookup) {
-  const records = await resolve(host, { all: true })
+  let records
+  try {
+    records = await resolve(host, { all: true })
+  } catch {
+    throw new UserError('无法解析 ' + host + ' 的域名，请检查网址或网络。')
+  }
   need(records.length && records.every((r) => publicAddress(r.address)), '域名未解析到可访问的公网地址')
-  return records.find((r) => r.family === 4)?.address || records[0].address
+  // Let Node choose among the verified addresses. Pinning only the first A
+  // record made an entire site appear offline if that route was slow.
+  return {
+    autoSelectFamily: true,
+    autoSelectFamilyAttemptTimeout: 500,
+    lookup(name, opts, done) {
+      if (name !== host) return done(new Error('Unexpected hostname'))
+      if (opts.all) return done(null, records)
+      const first = records[0]
+      done(null, first.address, first.family)
+    },
+  }
 }
 
 // Chromium connects through an ephemeral CONNECT proxy. Resolve *and* dial the
@@ -47,9 +63,10 @@ export async function tunnel() {
       const match = req.url.match(/^([a-z0-9.-]+|\[[0-9a-f:]+\]):443$/i)
       need(match, '仅允许 HTTPS')
       const u = publicURL('https://' + match[1])
-      const ip = await resolvePublic(u.hostname.replace(/^\[|\]$/g, ''))
+      const host = u.hostname.replace(/^\[|\]$/g, '')
+      const network = await resolvePublic(host)
       if (client.destroyed) return
-      const dest = connect(443, ip)
+      const dest = connect({ host, port: 443, ...network })
       dest.setTimeout(30000, () => dest.destroy())
       dest.on('error', () => client.destroy())
       dest.on('close', () => client.destroy())
