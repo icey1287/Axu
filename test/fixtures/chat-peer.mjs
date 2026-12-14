@@ -88,28 +88,24 @@ for await (let line of createInterface({ input: process.stdin })) {
       reply({ configOptions: [] })
     } else if (method === 'session/prompt') {
       const data = JSON.parse(p.prompt[0].text.split('\n').at(-1))
-      if (behavior === 'history' && data.input.includes('对我的印象')) {
-        const body = JSON.stringify(data)
-        const evidence = body.includes('左右手分开标出指法') && body.includes('降半音给我练习')
-        const irrelevant = /NEVER_INCLUDE|axu_tool|PRIVATE_TOKEN/.test(body)
-        notify('session/update', {
-          sessionId,
-          update: {
-            sessionUpdate: 'agent_message_chunk',
-            content: {
-              type: 'text',
-              text: evidence && !irrelevant ? '你很在意曲谱能不能直接上手练。' : '没有拿到准确的记录',
-            },
-          },
-        })
-        reply({ stopReason: 'end_turn' })
-        continue
-      }
       const chunk = (text) =>
         notify('session/update', {
           sessionId,
           update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } },
         })
+      if (behavior === 'normal' && ['验证本机操作', '验证覆盖预览'].includes(data.input)) {
+        const path = '~/Documents/核对.txt'
+        const invoke = (axu_tool, input) => chunk(JSON.stringify({ axu_tool, input }))
+        if (data.input === '验证覆盖预览') invoke('editFile', { path, oldText: '51', newText: '51 分钟' })
+        else if (data.system.includes('"created":true')) chunk('已保存。')
+        else if (data.system.includes('minutes 51')) invoke('writeFile', { path, content: '合计 51' })
+        else
+          invoke('bash', {
+            command: 'awk \'{s+=$1} END {print "minutes",s}\' "$HOME/Documents/练习时间.csv"',
+          })
+        reply({ stopReason: 'end_turn' })
+        continue
+      }
       if (behavior === 'tools') {
         const answer = fileQuestion(data)
         chunk(answer.slice(0, 3))

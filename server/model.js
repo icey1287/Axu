@@ -10,7 +10,7 @@ export async function complete(
   c,
   system,
   input,
-  { tools, signal, max = 2200, history = [], onStepFinish, onText, retries = 1, finished } = {},
+  { tools, signal, max = 2200, history = [], onStepFinish, onText, retries = 2, finished } = {},
 ) {
   c = { ...c }
   if (!canChat(c)) throw new UserError('请在 Mac 的「设置 → 对话模型」中选择对话方式')

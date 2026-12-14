@@ -132,11 +132,20 @@ struct WorksPage: View {
     @EnvironmentObject private var ws: Workspace
     let state: Snapshot
     var body: some View {
-        PageLayout("作品集", "「\(state.space.name)」里的文档、回忆册和 MIDI 都保存在这台 Mac 上。") {
-            Push("音频转谱", icon: "pianokeys") { ws.present(.music) }
+        PageLayout("作品集", "「\(state.space.name)」里的文档、回忆册和插件生成的文件都保存在这台 Mac 上。") {
+            let converters = state.plugins.filter { $0.enabled && !$0.changed && $0.installed?.converter != nil }
+            if converters.count == 1, let item = converters.first {
+                Push(item.name, icon: item.installed?.converter?.audio == true ? "waveform" : "doc.badge.plus") {
+                    ws.present(.plugin(item.slug))
+                }
+            } else if !converters.isEmpty {
+                Menu("转换文件") {
+                    ForEach(converters) { item in Button(item.name) { ws.present(.plugin(item.slug)) } }
+                }.fixedSize()
+            }
             Push("新建文档", icon: "plus", primary: true) { ws.present(.editor(nil, "", false)) }
         } content: {
-            if state.docs.isEmpty && state.music.isEmpty {
+            if state.docs.isEmpty && state.artifacts.isEmpty {
                 Rule()
                 EmptyState("让对话留下作品", "让阿序起草一篇文档，或把亲历和照片整理成回忆册。") {
                     Push("整理回忆册", icon: "book") { ws.present(.recap) }
@@ -165,23 +174,24 @@ struct WorksPage: View {
                                 .surface(d.isRecap ? .cardTints[0] : .white)
                         }.buttonStyle(Lift())
                     }
-                    ForEach(state.music) { m in
+                    ForEach(state.artifacts) { m in
                         VStack(alignment: .leading, spacing: 11) {
                             HStack {
-                                Image(systemName: "music.note")
-                                Pill("MIDI", .burnt)
+                                Image(systemName: "doc.badge.checkmark")
+                                Pill(m.label, .burnt)
                             }
                             Text(m.title).font(.song(19)).lineLimit(2)
-                            Text("\(Int(m.duration.rounded())) 秒 · \(m.notes) 个音符").captioned()
+                            Text(m.summary.isEmpty ? m.at.date.label("yyyy-MM-dd   HH:mm") : m.summary).captioned()
+                                .lineLimit(2)
                             Spacer()
                             HStack {
                                 Push("导出", icon: "square.and.arrow.down", small: true) {
-                                    ws.export("exportMusic", id: m.id)
+                                    ws.export("exportArtifact", id: m.id)
                                 }
                                 Spacer()
-                                DotButton("trash", "删除 MIDI") {
-                                    ws.confirm("删除这段 MIDI？", m.title) {
-                                        ws.change("music", ["id": m.id, "delete": true])
+                                DotButton("trash", "删除作品") {
+                                    ws.confirm("删除这件作品？", m.title) {
+                                        ws.change("removeArtifact", ["id": m.id])
                                     }
                                 }
                             }
@@ -198,12 +208,12 @@ struct PluginMark: View {
     var icon: String {
         [
             "practice": "pianokeys", "collection": "bookmark", "brief": "envelope", "web": "globe",
-            "music": "music.note", "mac": "macbook", "codexHistory": "bubble.left.and.text.bubble.right",
+            "mac": "macbook", "terminal": "terminal",
         ]["\(slug)"] ?? "puzzlepiece.extension"
     }
     var body: some View {
         let color: Color =
-            ["practice", "music"].contains(slug) ? .burnt : ["collection", "web"].contains(slug) ? .leaf : .dusk
+            slug == "practice" ? .burnt : ["collection", "web"].contains(slug) ? .leaf : .dusk
         Image(systemName: icon).font(.system(size: 17)).foregroundStyle(color)
             .frame(width: 38, height: 38).background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
     }
@@ -277,7 +287,13 @@ struct PluginsPage: View {
             Spacer(minLength: 0)
             HStack {
                 if let m = item.installed, item.enabled {
-                    Quiet("在对话中使用", "arrow.up.right", tint: .burnt) { ws.insert(m.starter) }
+                    if let format = m.converter {
+                        Quiet("生成 " + format.label, "arrow.up.right", tint: .burnt) {
+                            ws.present(.plugin(item.slug))
+                        }
+                    } else {
+                        Quiet("在对话中使用", "arrow.up.right", tint: .burnt) { ws.insert(m.starter) }
+                    }
                 }
                 Spacer()
                 Push(item.changed ? "试跑与审阅" : "管理", icon: "chevron.right", small: true) {
@@ -306,11 +322,12 @@ struct SystemTools: View {
                 info.mac, example: "下载里最近有哪些文件？")
             Rule()
             tool(
-                "codexHistory", "Codex 对话",
-                "在这台 Mac 上找你和 Codex 的对话。列出标题只在本机完成，要求分析时会将相关摘录交给当前对话模型。",
-                info.codexHistory, example: "看看我最近和 Codex 聊了什么，说说你对我的印象")
-            Rule()
-            tool("music", "音频转谱", "在 Mac 上从录音提取音符，导出 MIDI。", info.music)
+                "terminal", "终端与文件操作",
+                info.mac
+                    ? "在后台运行命令、查询应用数据、创建文件。相关结果会交给对话模型。覆盖、移到废纸篓或对外发送前，阿序会先问你。" : "开启「本机文件与应用」后可使用终端、创建文件和准备发送。",
+                info.terminal && info.mac, example: "把下载里最大的五份文件整理成清单，存进文稿"
+            )
+            .disabled(!info.mac)
         }
     }
     private func tool(_ key: String, _ title: String, _ caption: String, _ on: Bool, example: String? = nil)

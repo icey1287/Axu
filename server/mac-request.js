@@ -1,5 +1,5 @@
 import { spokenNumber } from './language.js'
-import { basename } from 'node:path'
+import { basename, extname } from 'node:path'
 import { prettySize } from './mac.js'
 import { phrase } from './followups.js'
 
@@ -7,7 +7,7 @@ const fold = (value) => value.normalize('NFC').toLowerCase()
 const roots =
   /(?:当前|这个|本)?项目(?:目录|文件夹|里|下|中|根目录)|(?:桌面|下载|文稿|文档|图片|音乐|影片|视频|照片)(?:目录|文件夹|文件夹里|文件夹下|文件夹中|里|下|中|上|的文件|都有|有哪)|主目录|家目录|用户目录|(?:Downloads|Desktop|Documents|Pictures|Music|Movies)\b/i
 const nouns =
-  /电脑|我的\s*mac|这台\s*mac|mac\s*(?:上|里|的文件|有哪|装了)|本机|本地文件|硬盘|磁盘|剩余空间|电量|文件夹|文件名|本地的?(?:文件|资料|文档|项目)|安装的(?:应用|软件)|访达|finder|[~]\/|\/Users\/|\.(?:md|txt|pdf|csv|docx|rtf|json|xlsx|pptx|swift|js|ts|py|jpg|zip|png)\b/i
+  /电脑|我的\s*mac|这台\s*mac|mac\s*(?:上|里|的文件|有哪|装了)|本机|本地文件|聊天记录|对话记录|应用数据|硬盘|磁盘|剩余空间|电量|文件夹|文件名|本地的?(?:文件|资料|文档|项目)|安装的(?:应用|软件)|访达|finder|[~]\/|\/Users\/|\.(?:md|txt|pdf|csv|docx|rtf|json|xlsx|pptx|swift|js|ts|py|jpg|zip|png)\b/i
 const wantsContent =
   /读|阅读|看看.{0,40}内容|内容是|内容有|什么内容|讲了|写了|是什么|说了|总结|概括|摘要|要点|分析|提取|解读|整理一下|归纳|念给|翻译|对比|比较|看完|梳理|主要|前.{0,4}行|几段/
 const refers =
@@ -75,9 +75,14 @@ export function macRequest(text, previous) {
   const allInstalled =
     installed && /^(?:哪些|啥|什么|些啥|些什么|点啥|几个|多少)(?:东西|程序|软件|应用)?$/.test(installed)
   const singular = allInstalled ? undefined : installed
+  // Shortcuts must match the complete request. Mentioning the Mac in a
+  // larger task shouldn't replace a question with an inventory of hardware.
   const overview =
-    /(?:电脑|[Mm]ac|本机|机器|这台设备).{0,30}(?:有(?:些|什么|啥|哪些|多少)|都有什么|有什么|看看|看一下|配置|概况|信息|情况|状态|还剩|剩余|内存|芯片|连得上|上吗|能否访问)|^(?:看(?:看|一下|下)|检查|连接|访问|连上|连到|查看)(?:一下)?(?:我|我的|这台|一下我的)?(?:电脑|[Mm]ac|本机)(?:上|里|吗|吧)?$|(?:能|能否|可以|连得上).{0,10}(?:连|访问|看|控制).{0,6}(?:电脑|[Mm]ac|本机)|(?:磁盘|硬盘|电脑|本机|Mac).{0,7}(?:空间|电量)|还剩多少(?:电|空间)|^电量(?:还有多少|是多少)?$/i.test(
-      text,
+    /^(?:看(?:看|一下|下)|检查|连接|访问|连上|连到|查看|查一下|看一眼)?(?:一下)?(?:我|我的|这台|一下我的)?(?:电脑|Mac|本机|机器|这台设备)(?:上|里)?(?:吗|吧)?(?:[，,？?]\s*)?(?:看看|看下|看一下)?(?:都)?(?:有(?:什么|啥|哪些|些|多少)(?:东西)?|的?(?:配置|概况|信息|情况|状态|剩余空间|内存|芯片|电量|磁盘空间)(?:和(?:剩余空间|内存|芯片|电量|磁盘空间))?)?(?:吗|呢|吧)?$/i.test(
+      ask.replaceAll(' ', ''),
+    ) ||
+    /^(?:看看|看下|查看)?(?:我的|这台)?(?:电脑|Mac|本机|磁盘|硬盘)?(?:上)?(?:磁盘|硬盘|内存|电量)?(?:还有多少|还剩多少|剩余|有多少|是多少)(?:电|电量|内存|空间|磁盘空间)?$|^电量$/i.test(
+      ask,
     )
   const fileIntent = !!(
     after ||
@@ -105,7 +110,7 @@ export function macRequest(text, previous) {
     after: !!after,
   }
   const inspection =
-    /(?:分析|比较|对比|筛选|推荐|总结|排查|清理|删除|整理|重命名|移动|更改|写入|解释|修复|卸载|怎么|如何|是否适合|适合|哪些能|可不可以|能不能跑|能跑|有没有问题|原因|评估|计算|统计|导出|发给|查询价格|适用于|能帮我|值得|适合|价钱|价格|作用|干什么|做什么|有没有必要)/.test(
+    /[，。；！？,;!?].+|(?:分析|比较|对比|筛选|推荐|总结|排查|清理|删除|整理|重命名|移动|更改|写入|解释|修复|卸载|怎么|如何|是否适合|适合|哪些能|可不可以|能不能跑|能跑|有没有问题|原因|评估|计算|统计|导出|发给|查询价格|适用于|能帮我|值得|适合|价钱|价格|作用|干什么|做什么|有没有必要)/.test(
       ask,
     )
   if (
@@ -122,11 +127,21 @@ export function macRequest(text, previous) {
   if (singular && !apps && !inspection && !fileIntent)
     return { ...request, direct: 'apps', keyword: singular }
   if ((apps || allInstalled) && !inspection && !fileIntent) return { ...request, direct: 'apps' }
-  if (overview && !fileIntent && !inspection && !apps && !publicTopic)
-    return { ...request, direct: 'overview' }
+  if (overview && !fileIntent && !apps && !publicTopic) return { ...request, direct: 'overview' }
   if (!fileIntent) return request
   if (after && ordinals.test(ask) && !target) return { ...request, direct: 'missing' }
   const path = directPath || target?.path
+  // Only a complete, unambiguous reference qualifies for the local preview.
+  // A request to remove part of the text still goes to the editor.
+  if (selected) {
+    const remove = ask.match(/^(?:删掉|删除|移到废纸篓)(?:刚才的?|这|那)?(?:一?[个份])?(.*?)(?:吧|好吗)?$/)
+    const stem = basename(selected.name, extname(selected.name))
+    if (
+      remove &&
+      ['', '它', '文件', stem, selected.name, selected.path].map(fold).includes(fold(remove[1].trim()))
+    )
+      return { ...request, direct: 'delete', path: selected.path }
+  }
   if (
     target &&
     !target.folder &&

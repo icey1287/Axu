@@ -129,7 +129,6 @@ try {
 }
 if (verify && !demo) {
   run(process.execPath, ['scripts/check-core.js', join(target, 'Contents/Resources/Core/server/main.js')])
-  run(process.execPath, ['scripts/check-music.js', join(target, 'Contents/Resources/Core/server/pitch.js')])
 }
 if (verify) {
   run(join(target, 'Contents/MacOS/Axu'), [], {

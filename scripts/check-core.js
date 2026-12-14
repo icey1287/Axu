@@ -5,7 +5,6 @@ import { join, resolve as absolute } from 'node:path'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
-import { codexLibrary, pianoThreads } from '../test/fixtures/codex-history.mjs'
 
 const online = process.argv.includes('--model')
 const account = process.argv.includes('--account')
@@ -81,6 +80,7 @@ try {
   const first = await call('state')
   assert.equal(first.space.id, 1)
   assert.equal(first.system.modelReady, online)
+  assert(!first.plugins.some((p) => p.manifest?.converter))
   if (account) {
     assert(first.system.needsSetup && !first.system.hasKey && !first.system.router)
     const codex = await call('inspectAgent', { agent: 'codex' })
@@ -109,6 +109,25 @@ try {
     assert.match(resumed.body, /收到，你好/)
     assert.equal((await call('state')).jobs.length, 0)
     assert.ok(previews > 0)
+    const query = (text) => call('chat', { space: 2, text })
+    assert.equal(first.system.terminal, true)
+    mkdirSync(join(dir, 'Documents'), { recursive: true })
+    writeFileSync(join(dir, 'Documents', '练习时间.csv'), '17\n24\n10\n')
+    const generated = await query('验证本机操作')
+    assert.deepEqual(generated.meta.actions, ['运行终端', '新建文件'], generated.body)
+    const note = join(dir, 'Documents', '核对.txt')
+    assert.equal(readFileSync(note, 'utf8'), '合计 51')
+    const edit = await query('验证覆盖预览')
+    assert.equal(edit.meta.confirmation, 'overwrite', edit.body)
+    assert.equal(readFileSync(note, 'utf8'), '合计 51')
+    assert.match((await query('好')).body, /已更新/)
+    assert.equal(readFileSync(note, 'utf8'), '合计 51 分钟')
+    const deletion = await query('删掉这份核对')
+    assert.equal(deletion.meta.confirmation, 'delete', deletion.body)
+    assert.match((await query('先别删了')).body, /取消/)
+    assert.equal(readFileSync(note, 'utf8'), '合计 51 分钟')
+    assert.equal((await call('state')).jobs.length, 0)
+    console.log('后台终端 ✓  新建与覆盖 ✓  取消删除 ✓')
     await call('clearModels')
     console.log('首次设置 ✓  无密钥后台对话 ✓  切换后端与临时会话 ✓')
   }
@@ -126,20 +145,7 @@ try {
     await call('tool', { key: 'mac', enabled: false })
     assert.match((await ask('看看电脑配置')).body, /本机访问已关闭/)
     await call('tool', { key: 'mac', enabled: true })
-    codexLibrary(dir, pianoThreads)
-    assert.equal(first.system.codexHistory, true)
-    const conversations = await ask('列出近期的 Codex 聊天记录')
-    assert.deepEqual(
-      conversations.meta.codex.map((item) => item.title),
-      ['标指法', '移调'],
-    )
-    assert.doesNotMatch(conversations.body, /NEVER_INCLUDE/)
-    const details = await ask('给我第二段的原话')
-    assert.match(details.body, /降半音/)
-    await call('tool', { key: 'codexHistory', enabled: false })
-    assert.match((await ask('看看最近的 Codex 对话')).body, /已关闭/)
-    await call('tool', { key: 'codexHistory', enabled: true })
-    console.log('本机文件 ✓  读取 Codex 对话 ✓  连续追问 ✓  工具开关 ✓')
+    console.log('本机文件 ✓  连续追问 ✓  工具开关 ✓')
   }
   const reply = await ask('今天练琴 20 分钟 音阶')
   assert.match(reply.body, /20 分钟/)

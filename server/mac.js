@@ -1,3 +1,4 @@
+import { createTerminal } from './terminal.js'
 import { createHash } from 'node:crypto'
 import { cpus, homedir, totalmem } from 'node:os'
 import { execFile } from 'node:child_process'
@@ -430,7 +431,10 @@ export function createMac({ db, config, jobs, s, signal, launch = systemCall }) 
         throw fileError(error)
       }
     }
+  const terminal = createTerminal({ home, project, projects, blocked, enabled, clean: redact })
   return {
+    terminal,
+    paths: { home, project, pathOf, display },
     overview: safe(overview),
     applications: safe(applications),
     openApp: safe(openApp),

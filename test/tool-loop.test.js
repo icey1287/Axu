@@ -192,6 +192,11 @@ test('检索前不带偏好，网页不触发记忆、项目派工或本地文�
       } else {
         await tools.readWeb.execute({ url: 'https://example.org/' })
         assert.match((await tools.readFile.execute({ path: '~/Documents/sample.txt' })).error, /网页/)
+        assert.match((await tools.bash.execute({ command: 'pwd' })).error, /网页/)
+        assert.match(
+          (await tools.writeFile.execute({ path: '~/Downloads/from-web.txt', content: 'demo' })).error,
+          /网页/,
+        )
         assert.match((await tools.listFiles.execute({ folder: '下载' })).error, /网页/)
         assert.match((await tools.searchLocal.execute({ keyword: '湖畔' })).error, /网页/)
         assert.match((await tools.proposeDesktop.execute({ purpose: 'development' })).error, /结果/)

@@ -210,11 +210,14 @@ export async function converse({
       // submitting a second request to a rate-limited model.
       return assistant.explicit(assistant.request.query, true, reason)
     }
-    const lead = facts.links?.length
-      ? '已找到公开来源，暂时没能整理成回答。'
-      : facts.files?.length
-        ? '已经找到文件，暂时没能完成分析。'
-        : ''
+    if (assistant?.finished()) return assistant.handoff()
+    const lead = facts.created?.length
+      ? '已新建' + facts.created.map((path) => '「' + path + '」').join('、') + '。'
+      : facts.links?.length
+        ? '已找到公开来源，暂时没能整理成回答。'
+        : facts.files?.length
+          ? '已经找到文件，暂时没能完成分析。'
+          : ''
     return {
       body: lead + (/[。！？]$/.test(reason) ? reason : reason + '。'),
       meta: { ...facts, error: true },

@@ -27,10 +27,9 @@ struct Topic: Decodable {
     var key: String { "\(space).\(id)" }
 }
 struct Citation: Decodable, Hashable { let title, url: String }
-struct CodexReference: Decodable, Identifiable { let id, title: String }
 struct LocalReference: Decodable { let name, path: String }
 struct Metadata: Decodable {
-    let via, kind, plugin: String?
+    let via, kind, plugin, confirmation: String?
     let memory, job, doc: Int?
     let error, background, local: Bool?
     let level: ContextLevel?
@@ -39,7 +38,6 @@ struct Metadata: Decodable {
     let links: [Citation]?
     let actions: [String]?
     let files: [LocalReference]?
-    let codex: [CodexReference]?
 }
 struct ChatLine: Decodable, Identifiable {
     let id: Int
@@ -104,10 +102,19 @@ struct Document: Decodable, Identifiable {
     let sources: [Memory]?
     var isRecap: Bool { kind == "recap" }
 }
-struct Music: Decodable, Identifiable {
-    let id, space, notes: Int
-    let title: String
-    let at, duration: Double
+struct Artifact: Decodable, Identifiable {
+    let id, space: Int
+    let title, suffix, label, summary: String
+    let at: Double
+}
+struct Converter: Codable {
+    let input, suffix, label: String
+    let sampleRate: Int?
+    var audio: Bool { input == "audio" }
+}
+struct Converted: Decodable {
+    let id: Int
+    let summary: String
 }
 struct Job: Decodable, Identifiable {
     let id, space, thread: Int
@@ -136,12 +143,14 @@ struct Example: Codable { let input, contains: String }
 struct PluginPhrase: Codable { let say, input: String }
 struct Manifest: Codable {
     let api: Int
-    let name, description, version, command, example: String
-    let triggers, permissions, domains: [String]
+    let name, description, version: String
+    let command, example: String?
+    let converter: Converter?
+    let triggers, permissions, domains: [String]?
     let phrases: [PluginPhrase]?
-    var starter: String { (triggers.first ?? command) + " " }
-    var illustration: String { (starter + example).trimmed }
-    let tests: [Example]
+    var starter: String { (triggers?.first ?? command ?? "") + " " }
+    var illustration: String { (starter + (example ?? "")).trimmed }
+    let tests: [Example]?
 }
 struct ExtensionInfo: Decodable, Identifiable {
     let slug: String
@@ -208,8 +217,8 @@ struct AppInfo: Decodable {
     let name, model, base, router, routerModel, routerBase, data, pluginPath, cwd: String
     let backend, agentModel, codeAgent, browserAgent: String
     let providers: [Provider]
-    let codexHistory: Bool
-    let hasKey, hasRouterKey, modelReady, needsSetup, web, mac, music, chrome, codex, agy, custom: Bool
+    let terminal: Bool
+    let hasKey, hasRouterKey, modelReady, needsSetup, web, mac, chrome, codex, agy, custom: Bool
     var service: String {
         switch backend {
         case "codex": return "Codex"
@@ -261,11 +270,11 @@ struct Snapshot: Decodable {
     let jobs: [Job]
     let memories: [Memory]
     let docs: [Document]
-    let music: [Music]
+    let artifacts: [Artifact]
     let watches, routines: [Schedule]
     let plugins: [ExtensionInfo]
     let system: AppInfo
-    var enabled: [ExtensionInfo] { plugins.filter { $0.enabled && $0.installed != nil } }
+    var enabled: [ExtensionInfo] { plugins.filter { $0.enabled && $0.installed?.api == 1 } }
     var moments: [Memory] { memories.filter { $0.kind == "moment" } }
     var title: String { threads.first(where: { $0.key == space.key && !$0.title.isEmpty })?.title ?? "新对话" }
     func spaceName(_ id: Int) -> String { spaces.first(where: { $0.id == id })?.name ?? "原工作区" }
@@ -347,7 +356,6 @@ enum Panel {
     case plugin(String)
     case build(String?, String)
     case subscription(Bool)
-    case music
     case reader(Int)
     case editor(Document?, String, Bool)
     case context(Metadata)

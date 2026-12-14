@@ -39,6 +39,7 @@ let bytes = 0
 for (const entry of readdirSync(app, { recursive: true, withFileTypes: true })) {
   const path = join(entry.parentPath, entry.name)
   const name = relative(app, path)
+  assert(entry.name !== 'convert.cjs', '不要把用户的文件插件打包进主程序')
   assert(!entry.isSymbolicLink(), 'Unexpected symlink ' + name)
   assert(
     !/^(?:\.env(?:\..*)?|\.git|\.axu|\.DS_Store|__pycache__)$|\.sqlite(?:-wal|-shm)?$|\.pyc$/.test(
@@ -55,7 +56,6 @@ for (const entry of readdirSync(app, { recursive: true, withFileTypes: true })) 
 }
 const thirdParty = readFileSync(join(core, 'THIRD_PARTY.txt'), 'utf8')
 for (const dep of [
-  '@spotify/basic-pitch',
   '@ai-sdk/openai-compatible',
   '@agentclientprotocol/sdk',
   'quickjs-emscripten-core',
@@ -68,9 +68,4 @@ assert(
   readFileSync(join(core, 'bridge/codex_bridge/LICENSE'), 'utf8').includes('Permission is hereby granted'),
 )
 console.log('应用内容与签名 ✓  ' + (bytes / 1024 / 1024).toFixed(1) + ' MiB')
-for (const [test, entry] of [
-  ['check-core', 'main'],
-  ['check-music', 'pitch'],
-]) {
-  run(node, [join('scripts', test + '.js'), join(core, 'server', entry + '.js')])
-}
+run(node, ['scripts/check-core.js', join(core, 'server', 'main.js')])

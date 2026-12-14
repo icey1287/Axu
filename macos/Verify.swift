@@ -1,7 +1,6 @@
 #if AXU_CHECK
     import SwiftUI
     import AppKit
-    import AVFoundation
     import PDFKit
 
     @MainActor
@@ -193,13 +192,13 @@
             try await ws.link.act("tool", ["key": "mac", "enabled": true])
             try await ws.sync()
             try check(ws.snapshot?.system.mac == true, "恢复本机访问失败")
-            try check(ws.snapshot?.system.codexHistory == true, "Codex 对话读取默认应可用")
-            try await ws.link.act("tool", ["key": "codexHistory", "enabled": false])
-            let blocked = try await ws.link.call("chat", ["space": 3, "text": "看看最近的 Codex 聊天记录"], as: Reply.self)
-            try check(blocked.body.contains("已关闭"), "关闭后仍能查询 Codex 对话")
-            try await ws.link.act("tool", ["key": "codexHistory", "enabled": true])
+            try check(ws.snapshot?.system.terminal == true, "终端与文件工具应默认开启")
+            try await ws.link.act("tool", ["key": "terminal", "enabled": false])
             try await ws.sync()
-            print("Mac tools, Codex history control & PDF conversation ✓")
+            try check(ws.snapshot?.system.terminal == false, "关闭终端与文件操作失败")
+            try await ws.link.act("tool", ["key": "terminal", "enabled": true])
+            try await ws.sync()
+            print("Mac tools, terminal & PDF conversation ✓")
             ws.present(.reader(doc.id))
             try await capture("reader")
             ws.go(.works)
@@ -261,16 +260,7 @@
             ws.present(.wechat)
             try await capture("wechat")
             ws.present(nil)
-            let source = LocalRuntime.home.appendingPathComponent("study.caf")
-            try makeTestAudio(source)
-            let session = PitchSession()
-            session.start(source, ws: ws, space: space.id)
-            for _ in 0..<180 {
-                if !session.running { break }
-                try await pause(100)
-            }
-            try check(session.resultID != nil && session.noteCount >= 3, "原生转谱失败 · " + session.error)
-            print("AVFoundation + local MIDI ✓", session.noteCount)
+            try check(ws.snapshot?.plugins.contains { $0.manifest?.converter != nil } == false, "主应用夹带文件转换插件")
             ws.present(.editor(nil, "多行记录\n" + String(repeating: "这是一段很长的正文。", count: 120), false))
             try await capture("editor")
             ws.present(.memory(nil, .moment, false))
@@ -289,23 +279,5 @@
         try? await pause(450)
         try? fm.removeItem(at: pid)
         exit(status)
-    }
-    private func makeTestAudio(_ file: URL) throws {
-        let rate = 44100
-        let format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 2)!
-        let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate * 3))!
-        buf.frameLength = buf.frameCapacity
-        for index in 0..<(rate * 3) {
-            let time = Double(index % rate) / Double(rate)
-            let pitch = [440.0, 523.25, 659.25][index / rate]
-            let angle = Double.pi * 2 * pitch * time
-            let note = (sin(angle) + 0.3 * sin(angle * 2) + 0.2 * sin(angle * 3)) * exp(-3.5 * time) * 0.52
-            buf.floatChannelData![0][index] = Float(note)
-            buf.floatChannelData![1][index] = Float(note)
-        }
-        var settings = format.settings
-        settings["AVLinearPCMIsNonInterleaved"] = false
-        let out = try AVAudioFile(forWriting: file, settings: settings)
-        try out.write(from: buf)
     }
 #endif

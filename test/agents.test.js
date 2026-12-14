@@ -1,5 +1,4 @@
 import { test } from 'node:test'
-import { codexLibrary, pianoThreads } from './fixtures/codex-history.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,7 +12,6 @@ import { modelConfig } from '../server/model-settings.js'
 // inherited provider secrets and unexpected RPCs make the fixture fail closed.
 function app(t, behavior = 'normal', runAgent) {
   const root = mkdtempSync(join(tmpdir(), 'axu-agent-test-'))
-  if (behavior === 'history') codexLibrary(root, pianoThreads)
   const settingsFile = join(root, '.env')
   mkdirSync(join(root, 'Downloads'))
   writeFileSync(join(root, 'Downloads', '开学.md'), '记得带琵琶')
@@ -264,14 +262,4 @@ test('同一文件查询跨 App Server 和 ACP，微信和 Mac 都能在无密�
   assert.equal(state.history.length, 6)
   assert.equal(state.jobs.length, 0)
   assert.equal(state.system.hasKey, false)
-})
-
-test('微信点名近期 Codex 对话时先读真实用户发言，再由当前后端回答，不创建桌面任务', async (t) => {
-  const { call, wechat } = app(t, 'history')
-  await use(call, 'dsh')
-  const answer = await wechat('你可以查看一下近期 codex 的聊天记录，整理出一个大概的对我的印象')
-  assert.match(answer.body, /你很在意曲谱能不能直接上手练/, answer.body)
-  assert.deepEqual(answer.meta.actions, ['读取 Codex 对话'])
-  assert.equal(answer.meta.local, true)
-  assert.equal((await call('state')).jobs.length, 0)
 })

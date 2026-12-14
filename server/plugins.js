@@ -14,6 +14,8 @@ import {
   renameSync,
   writeFileSync,
   rmSync,
+  rmdirSync,
+  unlinkSync,
   watch,
 } from 'node:fs'
 import { dirname, basename, join, resolve, isAbsolute } from 'node:path'
@@ -27,7 +29,15 @@ import { readJSON } from './web-request.js'
 import { runIsolated } from './sandbox.js'
 import { complete } from './model.js'
 import { stamp } from './context.js'
-import { pluginFiles, unpackPlugin, packagePlugin, validSlug as slugRE } from './plugin-pack.js'
+import { converterSchema, filePlugins } from './file-plugins.js'
+import {
+  converterFiles,
+  packageLimit,
+  pluginFiles,
+  unpackPlugin,
+  packagePlugin,
+  validSlug as slugRE,
+} from './plugin-pack.js'
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)))
 const bundled = join(repo, 'plugins')
@@ -126,17 +136,20 @@ function readSmall(path, max, encoding = 'utf8') {
 }
 export function readCandidate(path, slug) {
   need(slugRE.test(slug) && lstatSync(path).isDirectory(), '无效插件目录')
-  const code = readSmall(join(path, 'index.js'), pluginFiles['index.js'])
   let raw
   try {
     raw = JSON.parse(readSmall(join(path, 'axu.json'), pluginFiles['axu.json']))
   } catch {
     throw new UserError('缺少有效的 axu.json')
   }
-  const result = schema.safeParse(raw)
+  const transform = raw?.api === 2
+  const result = (transform ? converterSchema : schema).safeParse(raw)
   need(result.success, '插件清单格式有误 · ' + (result.error?.issues[0].path.join('.') || '未知字段'))
   const manifest = result.data
-  need(!manifest.permissions.includes('web') || manifest.domains.length, '请列出要访问的域名')
+  const file = transform ? 'convert.cjs' : 'index.js'
+  need(!existsSync(join(path, transform ? 'index.js' : 'convert.cjs')), '一个插件只能有一个运行入口。')
+  const code = readSmall(join(path, file), (transform ? converterFiles : pluginFiles)[file])
+  need(transform || !manifest.permissions.includes('web') || manifest.domains.length, '请列出要访问的域名')
   const hash = createHash('sha256')
     .update(JSON.stringify([slug, manifest, code]))
     .digest('hex')
@@ -159,42 +172,66 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
     const row = db.get(activeQuery + 'WHERE e.slug=?', slug)
     return row && { ...row, manifest: JSON.parse(row.manifest) }
   }
+  const files = filePlugins({ db, source, active, scope: c.agentScope })
   function load() {
     return db
-      .all(activeQuery + 'WHERE e.enabled=1 ORDER BY e.slug')
+      .all(activeQuery + "WHERE e.enabled=1 AND json_extract(r.manifest,'$.api')=1 ORDER BY e.slug")
       .map((r) => ({ ...r, manifest: JSON.parse(r.manifest) }))
   }
-  function list() {
+  // State refreshes often. Avoid parsing a multi-megabyte conversion bundle on
+  // every repaint. Activation, export and execution always hash the bytes again.
+  const summaries = new Map()
+  function summary(slug) {
+    if (builtins.has(slug)) return source(slug)
+    const folder = pathFor(slug)
+    const script = join(folder, 'convert.cjs')
+    if (!existsSync(script)) return source(slug)
+    const fingerprint = [folder, join(folder, 'axu.json'), script]
+      .map((path) => {
+        const st = lstatSync(path, { bigint: true })
+        return [st.ino, st.size, st.ctimeNs].join('.')
+      })
+      .join(':')
+    const prior = summaries.get(slug)
+    if (prior?.fingerprint === fingerprint) return prior
+    const { manifest, hash } = source(slug)
+    const entry = { manifest, hash, fingerprint }
+    summaries.set(slug, entry)
+    return entry
+  }
+  function list({ includeFiles = false } = {}) {
     const disk = existsSync(root)
       ? readdirSync(root, { withFileTypes: true })
           .filter((e) => e.isDirectory() && slugRE.test(e.name))
           .map((e) => e.name)
       : []
     const slugs = new Set([...builtins, ...disk, ...db.all('SELECT slug FROM extensions').map((r) => r.slug)])
-    return [...slugs].map((slug) => {
-      const current = active(slug)
-      let candidate, error
-      try {
-        candidate = source(slug)
-      } catch (e) {
-        error = safeError(e, '尚未找到完整的插件文件')
-      }
-      return {
-        slug,
-        manifest: candidate?.manifest || current?.manifest,
-        hash: candidate?.hash,
-        enabled: !!current?.enabled,
-        active: current?.hash,
-        installed: current?.manifest,
-        previous: !!current?.previous,
-        bundled: builtins.has(slug),
-        error,
-      }
-    })
+    return [...slugs]
+      .map((slug) => {
+        const current = active(slug)
+        let candidate, error
+        try {
+          candidate = summary(slug)
+        } catch (e) {
+          error = safeError(e, '尚未找到完整的插件文件')
+        }
+        return {
+          slug,
+          manifest: candidate?.manifest || current?.manifest,
+          hash: candidate?.hash,
+          enabled: !!current?.enabled,
+          active: current?.hash,
+          installed: current?.manifest,
+          previous: !!current?.previous,
+          bundled: builtins.has(slug),
+          error,
+        }
+      })
+      .filter((p) => includeFiles || !(p.manifest?.converter || p.installed?.converter))
   }
   function byHash(hash) {
     const item = need(
-      list().find((p) => p.hash && p.hash === hash),
+      list({ includeFiles: true }).find((p) => p.hash && p.hash === hash),
       '插件内容已变，请重新查看',
     )
     const candidate = source(item.slug)
@@ -203,23 +240,24 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
   }
   function install(item) {
     const { slug, manifest, code, hash } = item
-    for (const enabled of load()) {
-      if (enabled.slug === slug) continue
-      need(
-        enabled.manifest.command !== manifest.command,
-        '与已启用的「' + enabled.manifest.name + '」命令冲突',
-      )
-      const labels = (m) => [...m.triggers, ...(m.phrases || []).map((p) => p.say)]
-      const next = labels(manifest)
-      need(!labels(enabled.manifest).some((x) => next.includes(x)), '与其他插件的触发词冲突')
-    }
+    if (!manifest.converter)
+      for (const enabled of load()) {
+        if (enabled.slug === slug) continue
+        need(
+          enabled.manifest.command !== manifest.command,
+          '与已启用的「' + enabled.manifest.name + '」命令冲突',
+        )
+        const labels = (m) => [...m.triggers, ...(m.phrases || []).map((p) => p.say)]
+        const next = labels(manifest)
+        need(!labels(enabled.manifest).some((x) => next.includes(x)), '与其他插件的触发词冲突')
+      }
     db.atomic(() => {
       db.run(
         'INSERT OR IGNORE INTO releases VALUES(?,?,?,?,?)',
         hash,
         slug,
         JSON.stringify(manifest),
-        code,
+        manifest.converter ? '' : code,
         Date.now(),
       )
       db.run(
@@ -273,22 +311,25 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
     try {
       let proposed = basename(path)
       if (lstatSync(path).isDirectory()) {
-        for (const [name, max] of Object.entries(pluginFiles)) {
+        const limits = existsSync(join(path, 'convert.cjs')) ? converterFiles : pluginFiles
+        need(limits === pluginFiles || !existsSync(join(path, 'index.js')), '请只保留一个插件入口。')
+        for (const [name, max] of Object.entries(limits)) {
           const bytes = readSmall(join(path, name), max, null)
           writeFileSync(join(temp, name), bytes, { flag: 'wx', mode: 0o600 })
         }
       } else {
-        const { folder, files } = unpackPlugin(readSmall(path, 160000, null))
+        const { folder, files } = unpackPlugin(readSmall(path, packageLimit, null))
         proposed = folder || proposed.replace(/\.zip$/i, '')
         for (const [name, bytes] of Object.entries(files))
           writeFileSync(join(temp, name), bytes, { flag: 'wx', mode: 0o600 })
       }
       // Re-importing identical source opens the same review.
       const candidate = readCandidate(temp, 'import')
-      const same = list().find(
+      const same = list({ includeFiles: true }).find(
         (item) =>
           item.hash &&
-          item.manifest.command === candidate.manifest.command &&
+          item.manifest.api === candidate.manifest.api &&
+          item.manifest.name === candidate.manifest.name &&
           readCandidate(temp, item.slug).hash === item.hash,
       )
       if (same) return { slug: same.slug, hash: same.hash, existing: true }
@@ -305,7 +346,7 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
       renameSync(temp, destination)
       return { slug, hash: item.hash, existing: false }
     } catch (e) {
-      throw new UserError(safeError(e, '请选择含 axu.json 和 index.js 的插件文件夹或有效的插件 ZIP。'))
+      throw new UserError(safeError(e, '请选择含 axu.json 的插件文件夹或有效的插件 ZIP。'))
     } finally {
       rmSync(temp, { recursive: true, force: true })
     }
@@ -323,7 +364,8 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
       const listener = watch(root, { recursive: true, persistent: false }, (event, name) => {
         if (
           !name ||
-          (!name.startsWith('.') && (!name.includes('/') || /\/(?:axu\.json|index\.js)$/.test(name)))
+          (!name.startsWith('.') &&
+            (!name.includes('/') || /\/(?:axu\.json|index\.js|convert\.cjs)$/.test(name)))
         )
           onChange()
       })
@@ -336,6 +378,7 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
   const queues = new Map()
   async function execute(item, s, text, { preview = false, readOnly = false, signal } = {}) {
     const { slug, manifest, code } = item
+    need(!manifest.converter, '请在 Mac 的插件页选择文件。')
     const writes = new Map(),
       notes = [],
       docs = []
@@ -437,6 +480,7 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
     }
   }
   async function test(item) {
+    if (item.manifest.converter) return files.test(item)
     for (const t of item.manifest.tests) {
       const result = await execute(item, { name: '试运行' }, t.input, { preview: true })
       need(result.body.includes(t.contains), '示例测试没有通过，预期包含「' + t.contains + '」')
@@ -452,7 +496,38 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
   }
   function disable(slug) {
     need(active(slug), '没有安装这个插件')
+    files.cancel(slug)
     db.run('UPDATE extensions SET enabled=0 WHERE slug=?', slug)
+  }
+  function uninstall(slug, hash) {
+    const folder = pathFor(slug)
+    const item = source(slug)
+    need(item.hash === hash && item.manifest.converter, '插件已变化，请重新审阅。')
+    need(
+      readdirSync(folder).every((name) => Object.hasOwn(converterFiles, name)),
+      '目录内还有其他文件，请先移出后再卸载。',
+    )
+    files.cancel(slug)
+    const removed = mkdtempSync(join(root, '.remove-'))
+    const old = join(removed, slug)
+    try {
+      renameSync(folder, old)
+      try {
+        need(readCandidate(old, slug).hash === hash, '插件已变化，请重新审阅。')
+        db.atomic(() => {
+          db.run('DELETE FROM extensions WHERE slug=?', slug)
+          db.run('DELETE FROM releases WHERE slug=?', slug)
+        })
+      } catch (error) {
+        renameSync(old, folder)
+        throw error
+      }
+      summaries.delete(slug)
+      for (const name of Object.keys(converterFiles)) unlinkSync(join(old, name))
+      rmdirSync(old)
+    } finally {
+      if (!existsSync(old)) rmdirSync(removed)
+    }
   }
   function rollback(slug) {
     const hash = active(slug)?.previous
@@ -541,6 +616,7 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
   function brief(slug, task) {
     const rules = readFileSync(join(repo, 'docs', 'plugin-sdk.md'), 'utf8')
     const prior = fingerprint(slug) ? source(slug) : null
+    need(!prior?.manifest.converter, '文件插件需从源代码重新打包。')
     return [
       '本轮是纯文本代码生成。禁止使用任何工具、访问文件系统、运行命令或操作电脑。Axu 会负责保存和测试，你仅在对话中给出源码。',
       '请设计完整的阿序插件。仅返回两个 Markdown 围栏代码块。第一个 json 块为 axu.json 对象，第二个 js 块为 index.js 源码。不要额外说明。不要使用外部依赖或伪造数据。修改已有插件时请更新版本号。',
@@ -570,6 +646,7 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
       for (const [index, file] of ['axu.json', 'index.js'].entries())
         writeFileSync(join(tmp, file), blocks[index][2], { mode: 0o600, flag: 'wx' })
       const candidate = readCandidate(tmp, slug)
+      need(!candidate.manifest.converter, '请从 Mac 导入文件插件。')
       const count = await test(candidate)
       need(
         lstatSync(folder).isDirectory() && fingerprint(slug) === expected,
@@ -607,6 +684,9 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
     query,
     enable,
     disable,
+    uninstall,
+    convert: files.convert,
+    cancelConversion: files.cancel,
     rollback,
     brief,
     stage,

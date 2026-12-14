@@ -34,7 +34,6 @@ struct Overlay: View {
                 "描述想怎么用它。Codex Desktop 生成候选版本，沙箱测试通过后，由你决定是否启用。", 515
             )
         case .subscription: return ("新建自动化", "clock", "在「\(state.space.name)」执行，结果会回到此刻的对话。", 500)
-        case .music: return ("音频转谱", "pianokeys", "在本机用 Basic Pitch 提取音符，适合清晰的独奏录音。", 490)
         case .reader(let id): return (state.docs.first { $0.id == id }?.title ?? "作品", "doc.text", "", 730)
         case .editor(let doc, _, _): return (doc == nil ? "新建文档" : "编辑作品", "doc.text", "", 615)
         case .context: return ("这次回答的依据", "book.closed", "这里列出当时提供给模型的资料。点击查看当前内容，已删除的条目不再显示。", 550)
@@ -110,13 +109,16 @@ struct Overlay: View {
                 RoundedRectangle(cornerRadius: 12))
         case .plugin(let slug):
             if let item = state.plugins.first(where: { $0.slug == slug }) {
-                PluginReview(item: item)
+                if let converter = item.manifest?.converter {
+                    FilePluginReview(item: item, format: converter, space: state.space)
+                } else {
+                    PluginReview(item: item)
+                }
             } else {
                 Text("候选文件暂未就绪。可稍后在插件页重新扫描。").captioned()
             }
         case .build(let slug, let text): BuildForm(slug: slug, initial: text)
         case .subscription(let plugin): AutomationForm(state: state, plugin: plugin)
-        case .music: MusicForm(state: state)
         case .reader(let id): Reader(id: id)
         case .editor(let doc, let body, let ai): Editor(state: state, doc: doc, initial: body, ai: ai)
         case .context(let meta): ResponseSources(state: state, meta: meta)
@@ -304,9 +306,13 @@ struct PluginReview: View {
                         item.permissionLabels.isEmpty ? "无需额外权限" : item.permissionLabels.joined(separator: "  ·  ")
                     ).captioned(.ink)
                     Text("可以说「" + m.illustration + "」").captioned()
-                    if !m.domains.isEmpty { Text("允许访问  " + m.domains.joined(separator: "、")).captioned(.burnt) }
-                    if m.permissions.contains("model") { Text("允许向对话模型发送文字。").captioned(.burnt) }
-                    if m.permissions.contains("web") { Text("插件可把参数放入获准域名的请求，请核对源码和数据范围。").captioned(.burnt) }
+                    if let domains = m.domains, !domains.isEmpty {
+                        Text("允许访问  " + domains.joined(separator: "、")).captioned(.burnt)
+                    }
+                    if m.permissions?.contains("model") == true { Text("允许向对话模型发送文字。").captioned(.burnt) }
+                    if m.permissions?.contains("web") == true {
+                        Text("插件可把参数放入获准域名的请求，请核对源码和数据范围。").captioned(.burnt)
+                    }
                 }
                 if let problem = item.error { Text(problem).captioned(.clay) }
                 if !fingerprint.isEmpty {
@@ -314,7 +320,7 @@ struct PluginReview: View {
                         Quiet(code.isEmpty ? "审阅源码" : "收起源码", "chevron.left.forwardslash.chevron.right") {
                             run("source")
                         }
-                        Quiet("运行 \(m.tests.count) 个用例", "play") { run("test") }
+                        Quiet("运行 \(m.tests?.count ?? 0) 个用例", "play") { run("test") }
                         if running { ProgressView().controlSize(.small) }
                         Spacer()
                         Quiet("导出插件", "square.and.arrow.up") {

@@ -48,8 +48,7 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
     name: db.pref('displayName') || '',
     web: db.pref('tool.web') !== false,
     mac: db.pref('tool.mac') !== false,
-    codexHistory: db.pref('tool.codexHistory') !== false,
-    music: db.pref('tool.music') !== false,
+    terminal: db.pref('tool.terminal') !== false,
     ...publicModels(config),
     needsSetup: config.backend === 'offline' && !db.pref('setupSeen'),
     data: config.home,
@@ -63,9 +62,11 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
       .all(jobQuery + 'ORDER BY j.id DESC LIMIT 100')
       .map(({ marker, cursor, via, ...job }) => ({ ...job, wx: via?.startsWith('wx:') || false }))
     const history = db.history(s, limit + 1)
-    const manifest = plugins.list().map((p) => ({
+    const manifest = plugins.list({ includeFiles: true }).map((p) => ({
       ...p,
-      permissionLabels: p.manifest?.permissions.map((key) => permissionNames[key]) || [],
+      permissionLabels: p.manifest?.converter
+        ? ['读取所选文件', '创建作品']
+        : p.manifest?.permissions.map((key) => permissionNames[key]) || [],
     }))
     return {
       space: s,
@@ -90,8 +91,8 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
         'SELECT id,space,title,kind,at,substr(body,1,150) intro FROM docs WHERE space=? ORDER BY id DESC LIMIT 200',
         s.id,
       ),
-      music: db.all(
-        'SELECT id,space,title,notes,duration,at FROM music WHERE space=? ORDER BY id DESC',
+      artifacts: db.all(
+        'SELECT id,space,title,suffix,label,summary,at FROM artifacts WHERE space=? ORDER BY id DESC',
         s.id,
       ),
       watches: db
@@ -274,7 +275,7 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
       },
     ],
     tool: [
-      z.object({ key: z.enum(['web', 'music', 'mac', 'codexHistory']), enabled: bool }),
+      z.object({ key: z.enum(['web', 'mac', 'terminal']), enabled: bool }),
       (p) => {
         db.pref('tool.' + p.key, p.enabled)
         return yes
@@ -343,43 +344,32 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
         return file(exportDoc(db, doc), doc.title + '.zip')
       },
     ],
-    music: [
-      z.union([
-        z.object(change),
-        z.object({
-          space: pos,
-          title,
-          notes: pos,
-          duration: z.number().positive().max(630),
-          midi: z.string().max(1600000),
-        }),
-      ]),
-      (p) => {
-        if (p.delete) {
-          db.run('DELETE FROM music WHERE id=?', p.id)
-          return yes
-        }
-        need(db.pref('tool.music') !== false, '请先启用音频转谱')
-        const bytes = Buffer.from(p.midi, 'base64')
-        need(bytes.subarray(0, 4).toString() === 'MThd', 'MIDI 格式错误')
-        return {
-          id: db.run(
-            'INSERT INTO music(space,title,midi,notes,duration,at) VALUES(?,?,?,?,?,?)',
-            db.space(p.space).id,
-            p.title,
-            bytes,
-            p.notes,
-            p.duration,
-            Date.now(),
-          ).lastInsertRowid,
-        }
+    convertFile: [
+      z.object({ slug: text, hash: text, space: pos, path: text.max(4096) }),
+      (p) => plugins.convert({ ...p, space: spaceOf(p).id }),
+    ],
+    cancelConversion: [
+      z.object({ slug: text }),
+      ({ slug }) => {
+        plugins.cancelConversion(slug)
+        return yes
       },
     ],
-    exportMusic: [
+    removeArtifact: [
       z.object({ id: pos }),
-      (p) => {
-        const row = need(db.get('SELECT title,midi FROM music WHERE id=?', p.id), '未找到 MIDI')
-        return file(row.midi, row.title + '.mid')
+      ({ id }) => {
+        db.run('DELETE FROM artifacts WHERE id=?', id)
+        return yes
+      },
+    ],
+    exportArtifact: [
+      z.object({ id: pos }),
+      ({ id }) => {
+        const row = need(
+          db.get('SELECT title,bytes,suffix FROM artifacts WHERE id=?', id),
+          '没有找到这件作品。',
+        )
+        return file(row.bytes, row.title + '.' + row.suffix)
       },
     ],
     subscribe: [
@@ -423,7 +413,7 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
     ],
     plugin: [
       z.object({
-        action: z.enum(['enable', 'disable', 'rollback', 'preview', 'test']),
+        action: z.enum(['enable', 'disable', 'uninstall', 'rollback', 'preview', 'test']),
         slug: text,
         hash: text.optional(),
         input: z.string().max(6000).optional(),
@@ -435,6 +425,7 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
         if (p.action === 'test') return { count: await plugins.test(plugins.byHash(p.hash)) }
         if (p.action === 'enable') await plugins.enable(p.hash)
         if (p.action === 'disable') plugins.disable(p.slug)
+        if (p.action === 'uninstall') plugins.uninstall(p.slug, p.hash)
         if (p.action === 'rollback') plugins.rollback(p.slug)
         return yes
       },

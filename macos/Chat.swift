@@ -395,7 +395,27 @@ private struct Bubble: View {
                                 .font(.system(size: 12, weight: .medium)).foregroundStyle(Color.leaf)
                                 .accessibilityLabel("已完成" + steps.joined(separator: "，"))
                         }
-                        MarkdownText(line.body).foregroundStyle(meta.error == true ? Color.clay : Color.ink)
+                        if let kind = meta.confirmation {
+                            Text(verbatim: line.body).foregroundStyle(Color.ink).textSelection(.enabled)
+                            if meta.via == "mac", state.history.last?.id == line.id,
+                                Date().timeIntervalSince(line.at.date) < 900,
+                                let title = ["overwrite": "确认覆盖", "delete": "移到废纸篓", "send": "确认发送"][kind]
+                            {
+                                HStack(spacing: 12) {
+                                    Push(
+                                        title,
+                                        icon: kind == "send"
+                                            ? "paperplane" : kind == "delete" ? "trash" : "checkmark",
+                                        primary: true, small: true
+                                    ) {
+                                        ws.send(Draft(text: title))
+                                    }
+                                    Quiet("取消", "xmark", tint: .hint) { ws.send(Draft(text: "取消")) }
+                                }.padding(.top, 4).disabled(ws.busy)
+                            }
+                        } else {
+                            MarkdownText(line.body).foregroundStyle(meta.error == true ? Color.clay : Color.ink)
+                        }
                         if let job = state.jobs.first(where: { $0.id == meta.job }),
                             job.active || meta.background == true
                         {
@@ -421,22 +441,6 @@ private struct Bubble: View {
                                             args["index"] = index
                                             ws.change("revealResult", args)
                                         }.help(file.path)
-                                    }
-                                }.padding(.top, 4)
-                            }.font(.system(size: 12.5)).foregroundStyle(Color.dusk)
-                        }
-                        if let chats = meta.codex, !chats.isEmpty, state.system.codexHistory {
-                            DisclosureGroup("在 Codex 中查看（\(chats.count)）") {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    ForEach(chats) { chat in
-                                        if UUID(uuidString: chat.id) != nil,
-                                            let url = URL(string: "codex://threads/" + chat.id)
-                                        {
-                                            Link(destination: url) {
-                                                Label(chat.title, systemImage: "arrow.up.right.square").lineLimit(
-                                                    1)
-                                            }
-                                        }
                                     }
                                 }.padding(.top, 4)
                             }.font(.system(size: 12.5)).foregroundStyle(Color.dusk)

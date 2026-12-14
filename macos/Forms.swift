@@ -154,7 +154,7 @@ struct SettingsForm: View {
                     if info.modelReady {
                         Text("阿序会把当前消息和你选择的上下文发给 \(info.service)。查找和分析文件时，可能会发送文件名和相关文字。原始照片、音频不会发给对话模型。")
                     } else {
-                        Text("尚未启用对话模型。你可以在本机记事、查找、转谱、制作回忆册。")
+                        Text("尚未启用对话模型。你可以在本机记事、查找、使用离线插件、制作回忆册。")
                     }
                     if !info.router.isEmpty { Text("已启用 System One，可能向意图服务发送当前消息片段。") }
                     Text("数据保存在当前用户的本地目录，未另外加密。删除记忆不会移除已导出的文件、旧回复和其他应用中的历史。")
@@ -172,10 +172,12 @@ struct SettingsForm: View {
         }
     }
     func toolStatus(_ info: AppInfo) -> String {
-        let items = [info.web ? "网页读取" : nil, info.mac ? "本机访问" : nil, info.codexHistory ? "Codex 对话" : nil]
-            .compactMap {
-                $0
-            }
+        let items = [
+            info.web ? "网页读取" : nil, info.mac ? (info.terminal ? "本机与终端" : "本机访问") : nil,
+        ]
+        .compactMap {
+            $0
+        }
         return items.isEmpty ? "管理权限" : items.joined(separator: " · ")
     }
     func setting<C: View>(_ icon: String, _ title: String, @ViewBuilder detail: () -> C) -> some View {
@@ -342,7 +344,8 @@ struct HelpForm: View {
         ("整理回忆册", "把这次旅行整理成一本回忆册"), ("找回话题", "接着聊候船厅"),
         ("联网查证", "请查一下 Swift 官网，看看最近发布了什么"),
         ("这台 Mac", "看看我电脑的配置和剩余空间"), ("找文件", "下载里最近有哪些文件？"),
-        ("Codex 对话", "看下最近和 Codex 的聊天记录，谈谈对我的印象"),
+        ("本机整理", "把下载里最近的五份 PDF 按大小整理成表，保存到文稿里的 PDF 清单.md"),
+        ("本机分析", "看看下载里最大的五份文件，把清单存进文稿"),
         ("委托开发", "让 Codex 给这个项目增加深色模式"),
         ("加新功能", "帮我加一个功能，记录实习投递进度"), ("插件列表", "有哪些插件？"),
         ("每日统计", "每天晚上九点告诉我这周练了多久"), ("查看更多", "你能做什么？"),

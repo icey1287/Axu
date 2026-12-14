@@ -45,8 +45,8 @@ export async function assistantAgent(settings, finished) {
   const { ToolLoopAgent, stepCountIs } = await import('ai')
   return new ToolLoopAgent({
     ...settings,
-    stopWhen: [stepCountIs(6), () => !!finished?.()],
-    prepareStep: ({ stepNumber }) => (stepNumber === 5 ? { toolChoice: 'none' } : {}),
+    stopWhen: [stepCountIs(12), () => !!finished?.()],
+    prepareStep: ({ stepNumber }) => (stepNumber === 11 ? { toolChoice: 'none' } : {}),
   })
 }
 

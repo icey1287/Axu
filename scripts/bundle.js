@@ -16,7 +16,6 @@ export function bundle(target, temp) {
     JSON.stringify({ name: 'axu-core', type: 'module', private: true }),
   )
   for (const file of ['LICENSE', 'plugins', 'bridge', 'server/schema.sql', 'docs/plugin-sdk.md']) cp(file)
-  cp('node_modules/@spotify/basic-pitch/model', 'model')
   const external = ['playwright-core', '@jitl/quickjs-wasmfile-release-asyncify', '@jitl/quickjs-ffi-types']
   for (const name of external) {
     const path = 'node_modules/' + name
@@ -27,7 +26,7 @@ export function bundle(target, temp) {
     )
   }
   // Keep package-relative URLs stable across code splitting. The app uses
-  // local modules for MIDI, the model and Playwright only on demand.
+  // local modules for Playwright and plugin execution only on demand.
   const esbuild = fileURLToPath(import.meta.resolve('@esbuild/darwin-arm64/bin/esbuild'))
   const metadata = join(temp, 'inputs.json')
   const banner = "import {createRequire as _axuRequire} from 'node:module';"
@@ -63,7 +62,7 @@ export function bundle(target, temp) {
       requireLine +
       ',__filename=_axuPath(import.meta.url),__dirname=_axuDir(__filename);',
   )
-  build('server/pitch.js', '--main-fields=module,main', '--banner:js=' + banner + requireLine + ';')
+
   const packages = new Set(external.map((name) => join(root, 'node_modules', name)))
   for (const input of inputs) {
     if (!input.includes('node_modules/')) continue

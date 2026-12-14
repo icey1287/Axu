@@ -240,7 +240,7 @@ private struct Header: View {
 struct Home: View {
     @EnvironmentObject private var ws: Workspace
     let state: Snapshot
-    private let cards = [("记录旅途", "保存照片和见闻"), ("关注更新", "订阅网页和插件"), ("交给 Codex", "在桌面上开发"), ("音频转谱", "生成钢琴 MIDI")]
+    private let cards = [("记录旅途", "保存照片和见闻"), ("关注更新", "订阅网页和插件"), ("交给 Codex", "在桌面上开发"), ("使用插件", "练琴、收藏与更多")]
     private var greeting: String {
         let h = Calendar.current.component(.hour, from: Date())
         let word = h < 5 ? "夜深了" : h < 11 ? "早上好" : h < 14 ? "中午好" : h < 18 ? "下午好" : "晚上好"
@@ -337,7 +337,7 @@ struct Home: View {
             case 0: ws.present(.memory(nil, .moment, true))
             case 1: ws.present(.subscription(false))
             case 2: ws.insert(mode: .codex)
-            default: ws.present(.music)
+            default: ws.go(.plugins)
             }
         } label: {
             VStack(alignment: .leading, spacing: 5) {
