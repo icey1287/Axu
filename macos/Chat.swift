@@ -206,7 +206,7 @@ struct Composer: View {
                     Quiet(state.level.name, state.level.icon, tint: state.level == .space ? .hint : .burnt) {
                         ws.present(.level)
                     }.help("选择对话能参考的内容")
-                    Color.clear.frame(width: 3)
+                    Color.clear.frame(width: 3, height: 1)
                 }
                 if ws.draft.text.utf16.count > 10800 { Text("\(ws.draft.text.utf16.count) / 12000").captioned() }
                 Button {

@@ -112,6 +112,12 @@
             try await say("/旅费 8.35 公交")
             try check(ws.snapshot?.history.last?.body.contains("36.85 元") == true, "插件合计异常")
             try await capture("chat")
+            guard let field = (app.window.firstResponder as? NSTextView)?.enclosingScrollView,
+                let content = app.window.contentView
+            else { throw AxuError("失去会话输入焦点") }
+            let middle = field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: content).y
+            let distance = content.isFlipped ? content.bounds.height - middle : middle
+            try check(distance < 165, "单行输入框占用了过多消息空间")
             try await say("计划 明天去海边散步")
             try await say("记下 拐进巷口吃了面线糊，胡椒很香。")
             let bytes = try Data(contentsOf: LocalRuntime.resources.appendingPathComponent("Art/coast.webp"))
