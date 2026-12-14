@@ -2,10 +2,9 @@ import { agree, decline, local, phrase } from './followups.js'
 import { categories, signals } from './memory-signals.js'
 import { contextLevel } from './context.js'
 
-export function observe({ db, s, text, level, signal, before, assistant }) {
-  if (level !== 'space' || !db.learning(s) || assistant?.request.active || assistant?.request.web) return
+export function observe({ db, s, text, level, signal, before }) {
+  if (level !== 'space' || !db.learning(s)) return
   const { facts, tool } = signals(text)
-  if (!tool && !facts.length) return
   return {
     facts,
     tool,
@@ -15,6 +14,9 @@ export function observe({ db, s, text, level, signal, before, assistant }) {
         signal?.aborted ||
         result.meta?.error ||
         result.meta?.job ||
+        result.meta?.goal ||
+        result.meta?.memory ||
+        result.meta?.navigation ||
         result.question ||
         contextLevel(db, s) !== 'space'
       )

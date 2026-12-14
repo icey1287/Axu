@@ -5,7 +5,7 @@ import { need, UserError } from './errors.js'
 import { normalizeVoice } from './voice.js'
 import { canChat } from './model-settings.js'
 import { complete, modelError } from './model.js'
-import { digest, turnScope } from './execution.js'
+import { digest, outputChecks } from './execution.js'
 import { local } from './followups.js'
 import { terms } from './store.js'
 
@@ -262,11 +262,11 @@ export function createMedia({ db, scan = scanImage, transcribe = speech, model =
     const isPhoto = row.kind === 'image'
     const changed = row.backend !== current && row.backend !== 'device'
     const title = isPhoto ? '照片' : row.kind === 'audio' ? '语音转写' : '文档'
-    const scope = turnScope(userText, {})
+    const scope = outputChecks(userText)
     const combine =
       runTask &&
       userText &&
-      (scope.online || scope.write || /调用插件|查询插件|用.{0,15}插件/.test(userText)) &&
+      (!isPhoto || scope.online || scope.target || /调用插件|查询插件|用.{0,15}插件/.test(userText)) &&
       !onlySave
     const visualAsk = !first || question.test(userText) || setting.mode === 'always' || combine
     const location =
@@ -290,9 +290,9 @@ export function createMedia({ db, scan = scanImage, transcribe = speech, model =
     if (
       !isPhoto &&
       row.kind === 'audio' &&
-      /转(?:为|成)?文字|转写|听写|逐字稿/.test(userText) &&
-      !combine &&
-      !/总结|提炼|整理|翻译/.test(userText)
+      /^(?:请|帮我|请你)?(?:把|将)?(?:这(?:段|份|个))?(?:录音|语音|音频)?(?:转(?:为|成)?文字|转写|听写|逐字稿)(?:一下|成文字|原文|吧)?[。！？?]*$/.test(
+        userText,
+      )
     )
       return finish('本机语音转写\n\n' + row.content.slice(0, 6000))
     if (!isPhoto && (changed || !canChat(c) || noUpload.test(userText) || row.backend === 'device')) {

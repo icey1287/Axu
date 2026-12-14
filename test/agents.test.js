@@ -181,7 +181,7 @@ test('工作区只在匹配时带上文档片段，偏好与称呼只随工作�
 
 test('微信开发与浏览器任务分别确认，Desktop 线程按任务用途隔离，进度和结果返回原对话', async (t) => {
   const deliveries = []
-  const { call, wechat } = app(t, 'normal', async (_, req, signal, report) => {
+  const { call, wechat } = app(t, 'delegate', async (_, req, signal, report) => {
     deliveries.push(req)
     report({ event: 'prepared', threadId: req.purpose + '-thread', cursor: 0 })
     report({ event: 'queued' })

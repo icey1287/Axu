@@ -77,6 +77,15 @@ test('自然语言解析工作日、指定星期、单次和间隔，不截走�
 })
 test('微信定时执行完整工具循环，跨来源，重启跨天补跑一次，重复结果静默并在原会话送达', async (t) => {
   const { state, restart, db, harness } = setup(t, async (state, system, input, { history, tools }) => {
+    if (tools.schedule)
+      return (
+        await tools.schedule.execute({
+          action: 'create',
+          when: '每天早上九点',
+          subject: '公开数值',
+          prompt: goal,
+        })
+      ).text
     assert.deepEqual(history, [])
     assert.equal(input, goal)
     assert.ok(!tools.sendMessage && !tools.proposeDesktop)
@@ -89,13 +98,14 @@ test('微信定时执行完整工具循环，跨来源，重启跨天补跑一�
   db.pref('wx.account', wx)
   const r = await harness.submit({ text: '每天早上九点' + goal, via })
   assert.ok(r.meta.goal, r.body)
-  assert.equal(state.calls, 0)
+  assert.equal(state.calls, 1)
+  assert.equal(state.reads.length, 0)
   await harness.submit({ text: '另开一个话题', via })
   const rt = await restart()
   state.time = at(16, 15)
   await Promise.all([rt.goals.tick(), rt.goals.tick()])
   const id = r.meta.goal
-  assert.equal(state.calls, 1)
+  assert.equal(state.calls, 2)
   assert.equal(rt.goals.get(id).due, at(17))
   assert.deepEqual(state.reads, [source, target])
   const receipt = rt.db.get("SELECT * FROM messages WHERE json_extract(meta,'$.background')=1")
@@ -117,8 +127,9 @@ test('微信定时执行完整工具循环，跨来源，重启跨天补跑一�
   assert.ok(runs[0].steps.some((s) => s.label === '阅读网页'))
   assert.doesNotMatch(JSON.stringify(runs[0].steps), /alpha|数值/)
 })
-test('按目标关键词暂停、恢复、修改、取消，Mac 可查看历史，不同工作区不能接管', async (t) => {
-  const { state, db, harness, goals, rt } = setup(t, async () => '一份小结')
+test('离线时按目标关键词暂停、恢复、修改、取消，Mac 可查看历史，不同工作区不能接管', async (t) => {
+  const { state, db, harness, goals, config } = setup(t, async () => '一份小结')
+  config.backend = 'offline'
   const say = async (text) => harness.submit({ text, via: 'mac', space: 1 })
   const answer = await say('每天上午九点帮我整理一份上周的学习小结')
   const id = answer.meta.goal
@@ -141,7 +152,9 @@ test('按目标关键词暂停、恢复、修改、取消，Mac 可查看历史�
   await harness.submit({ text: '取消学习小结任务' })
   assert.equal(goals.get(id).enabled, 1)
   state.time = at(15, 15)
+  config.backend = 'api'
   await goals.tick()
+  config.backend = 'offline'
   assert.equal(state.calls, 1)
   const ctl = createController(state.rt)
   assert.equal((await ctl('goalHistory', { id }))[0].status, 'done')
@@ -258,7 +271,27 @@ test('遗漏来源时不能伪报成功，重启从本次已核对的公开页�
 })
 
 test('把带具体时间的第一人称自述留在聊天，明确的委托才创建任务', async (t) => {
-  const { harness, db } = setup(t, async () => '收到')
+  const { harness, db } = setup(t, async (state, system, text, { tools }) => {
+    if (text.startsWith('可以'))
+      return (
+        await tools.schedule.execute({
+          action: 'create',
+          when: '每天早上八点',
+          subject: '官网的公告',
+          prompt: '查看官网的公告',
+        })
+      ).text
+    if (text.endsWith('好吗？'))
+      return (
+        await tools.schedule.execute({
+          action: 'create',
+          when: '明天下午三点',
+          subject: '日历',
+          prompt: '提醒我看看日历',
+        })
+      ).text
+    return '收到'
+  })
   for (const text of [
     '每天早上七点我都要跑步',
     '每周六晚上九点我都去游泳',

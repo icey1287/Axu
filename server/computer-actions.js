@@ -191,12 +191,23 @@ export function computerActions({ db, trash = systemTrash, sendExternal }) {
       overwrite: /^(?:覆盖|修改|替换|改|保存)$/,
       delete: /^(?:删除|删掉|删|移到废纸篓)$/,
       send: /^(?:发送|发出|发|发吧)$/,
+      forget: /^(?:删除|忘掉|忘记)$/,
+      revise: /^(?:修改|更正|更新|改)$/,
+      rollback: /^(?:回退|退回)$/,
+      removeSchedule: /^(?:取消订阅|删除)$/,
     }
     const action = value.replace(/^(?:好[，,]?|请|可以|确认|直接|同意|就这样)\s*/, '').replace(/[吧了]$/, '')
-    if (!agree(value) && !verbs[entry.plan.kind].test(action)) return
+    if (!agree(value) && !verbs[entry.plan.kind]?.test(action)) return
     signal.throwIfAborted()
-    need(db.pref('tool.mac') !== false && db.pref('tool.terminal') !== false, '本机操作已关闭。')
-    const reply = await entry.plan.apply({ mac: computer(), trash, sendExternal, signal })
+    const systemTool = ['overwrite', 'delete', 'send'].includes(entry.plan.kind)
+    if (systemTool)
+      need(db.pref('tool.mac') !== false && db.pref('tool.terminal') !== false, '本机操作已关闭。')
+    const reply = await entry.plan.apply({
+      mac: systemTool ? computer() : undefined,
+      trash,
+      sendExternal,
+      signal,
+    })
     reply.meta.channel = via
     return reply
   }

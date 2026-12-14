@@ -42,7 +42,18 @@ test('对话上下文分档，单问不进后续上下文，降低范围后没�
   await ask('/上下文 仅本对话')
   await ask('关于水母')
   assert.equal(calls.at(-1).history.length, 0)
-  assert.equal(calls.at(-1).tools, undefined)
+  for (const k of [
+    'memory',
+    'suggestMemory',
+    'searchLocal',
+    'workspace',
+    'documents',
+    'plugin',
+    'queryPlugin',
+    'topic',
+  ])
+    assert.equal(calls.at(-1).tools[k], undefined, k)
+  assert.ok(calls.at(-1).tools.context)
   assert.doesNotMatch(calls.at(-1).system, /巴赫|码头|旅行手记/)
   const follow = await ask('接着告诉我')
   assert.equal(follow.meta.historyCount, 2)

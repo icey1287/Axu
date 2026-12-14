@@ -47,7 +47,7 @@ export function macRequest(text, previous) {
     previous?.files?.length &&
     ((!mentionedFolder(ask) && refers.test(text) && !/最新的(?:新闻|资讯|天气|消息|动态|版本)/.test(text)) ||
       previous.files.some((f) => fold(text).includes(fold(f.name))))
-  if (negated.test(text)) return { noMac: true }
+  if (negated.test(text)) return {}
   if (/^(?:假如|如果|假设|教我|怎么|如何|为什么|不要|别|不用)/.test(ask)) return {}
   const launch = ask
     .match(

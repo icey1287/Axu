@@ -28,35 +28,49 @@ export function createGoals({ db, executeTurn, now = Date.now, notify = () => {}
     }
     return next
   }
-  function add(s, { prompt, clock, cadence = 'daily', via = 'mac', due }) {
+  function duplicate(s, { prompt, subject, clock, cadence = 'daily', via = 'mac', due }) {
+    const key = (v) => v?.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
+    const level = contextLevel(db, s)
+    const matches = db.all(
+      `SELECT g.*, t.subject FROM goals g LEFT JOIN goal_topics t ON t.goal=g.id
+       WHERE space=? AND clock=? AND cadence=? AND via=? AND level=?
+       AND (level='space' OR thread=?) AND state NOT IN ('cancelled','finished')
+       AND (cadence!='once' OR due=?)`,
+      s.id,
+      clock,
+      cadence,
+      via,
+      level,
+      s.thread,
+      due ?? null,
+    )
+    return matches.find((g) => key(g.prompt) === key(prompt) || (subject && key(g.subject) === key(subject)))
+  }
+  function add(s, { prompt, subject, clock, cadence = 'daily', via = 'mac', due }) {
     const level = contextLevel(db, s)
     need(level !== 'single', '这段对话处于「仅本条」。先切回工作区或仅本对话，再创建长期任务。')
     const body = allowed(prompt)
     const next = schedule(cadence, clock, due)
     need(
-      !db.get(
-        "SELECT id FROM goals WHERE space=? AND prompt=? AND clock=? AND cadence=? AND via=? AND state NOT IN ('cancelled','finished') AND (cadence!='once' OR due=?)",
+      !duplicate(s, { prompt: body, subject, clock, cadence, via, due: next }),
+      '已有相同任务，可以查看或修改。',
+    )
+    return db.atomic(() => {
+      const id = db.run(
+        'INSERT INTO goals(space,thread,via,level,prompt,clock,cadence,due,at) VALUES(?,?,?,?,?,?,?,?,?)',
         s.id,
+        s.thread,
+        via,
+        level,
         body,
         clock,
         cadence,
-        via,
         next,
-      ),
-      '已有相同任务，可以查看或修改。',
-    )
-    return db.run(
-      'INSERT INTO goals(space,thread,via,level,prompt,clock,cadence,due,at) VALUES(?,?,?,?,?,?,?,?,?)',
-      s.id,
-      s.thread,
-      via,
-      level,
-      body,
-      clock,
-      cadence,
-      next,
-      now(),
-    ).lastInsertRowid
+        now(),
+      ).lastInsertRowid
+      if (subject) db.run('INSERT INTO goal_topics VALUES(?,?)', id, subject)
+      return id
+    })
   }
   function stop(id, state) {
     get(id)
@@ -79,7 +93,7 @@ export function createGoals({ db, executeTurn, now = Date.now, notify = () => {}
     const due = goal.due > now() ? goal.due : nextDue(goal.cadence, goal.clock, now())
     db.run("UPDATE goals SET enabled=1,state='idle',due=?,retry=NULL WHERE id=?", due, id)
   }
-  function change(id, { prompt, clock, cadence, due }) {
+  function change(id, { prompt, subject, clock, cadence, due }) {
     const g = get(id)
     need(!running.has(id), '请先暂停正在执行的任务。')
     const nextPrompt = allowed(prompt ?? g.prompt)
@@ -100,6 +114,8 @@ export function createGoals({ db, executeTurn, now = Date.now, notify = () => {}
       '已有相同任务。',
     )
     db.atomic(() => {
+      if (reset) db.run('DELETE FROM goal_topics WHERE goal=?', id)
+      if (subject) db.run('INSERT OR REPLACE INTO goal_topics VALUES(?,?)', id, subject)
       db.run(
         "UPDATE goal_runs SET status='cancelled',ended=?,checkpoint=NULL WHERE goal=? AND status IN ('running','retry','interrupted')",
         now(),
@@ -293,6 +309,7 @@ export function createGoals({ db, executeTurn, now = Date.now, notify = () => {}
     get,
     history,
     add,
+    duplicate,
     change,
     toggle,
     remove,

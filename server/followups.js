@@ -81,6 +81,36 @@ export function offerJob({ db, s, via, jobs, id, parent }) {
   )
 }
 
+export function taskProgress(db, s) {
+  const items = db.all(
+    'SELECT * FROM jobs WHERE space=? AND thread=? ORDER BY id DESC LIMIT 6',
+    s.id,
+    s.thread,
+  )
+  const names = {
+    pending: '等你确认',
+    queued: '排队中',
+    running: '桌面处理中',
+    done: '已完成',
+    handed: '已交给桌面',
+    failed: '未完成',
+    cancelled: '已取消',
+    interrupted: '已中断',
+  }
+  const list =
+    items
+      .map(
+        (j) =>
+          '「' +
+          taskTitle(j) +
+          '」' +
+          (names[j.status] || '待查看') +
+          (j.result ? '\n' + j.result.slice(0, 300) : ''),
+      )
+      .join('\n\n') || '这段对话还没有桌面任务。'
+  return list
+}
+
 export function taskReply({ db, s, via, jobs, question, text }) {
   if (!jobs) return
   const value = phrase(text)

@@ -173,7 +173,7 @@ function parse(body, carry) {
 export function signals(text) {
   const facts = [],
     options = []
-  if (!text || text.length > 1000 || quoted.test(text) || sensitive.test(text)) return { facts }
+  if (!text || text.length > 1000 || quoted.test(text) || sensitive.test(text)) text = ''
   let carry = false
   for (const [raw, stop] of Array.from(
     text.matchAll(/([^，,。！？!?；;.\n]+)([，,。！？!?；;.\n]|$)/g),
@@ -198,13 +198,14 @@ export function signals(text) {
     } else {
       carry = false
       if (
-        /^(?:我|每.{0,12}我|一.{0,10}我|对我来说|I |My )/.test(body) &&
-        !/打算|准备去|计划|刚|想|要去|出差|觉得你|我们|我(?:妈|爸|朋友|同学)|我的(?:朋友|同学)/.test(body)
+        !/打算|准备去|计划|刚|想|要去|出差|觉得你|我们|我(?:妈|爸|朋友|同学)|我的(?:朋友|同学)|(?:朋友|同事|他|她)(?:喜欢|不喜欢|爱|住|是)|^(?:你|请|他们|她们)/.test(
+          body,
+        )
       )
         options.push(body)
     }
   }
-  if (!options.length || facts.length) return { facts }
+  // The tool is always declared when learning is enabled. Evaluate the quote only at execution.
   const inputSchema = z
     .object({
       quote: z.string().min(3).max(106),
@@ -220,9 +221,10 @@ export function signals(text) {
         '仅在本条明确自述稳定偏好、习惯、个人事实或正在持续的阶段时，选一句用户原话。quote 必须是逗号或句号之间的完整分句，subject 是原话里的核心实体。不要推测、不要记录问题、临时事件、计划、资料、示例和别人。无需告诉用户工具细节。',
       execute: async (input) => {
         const parsed = inputSchema.safeParse(input)
+        if (parsed.success && facts.some((f) => f.body === input.quote)) return { accepted: true }
         if (
           !parsed.success ||
-          facts.length >= 2 ||
+          facts.length >= 4 ||
           !options.includes(input.quote) ||
           !input.quote.includes(input.subject)
         )

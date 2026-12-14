@@ -290,7 +290,9 @@ test('新文件已经落盘时，后续模型限流仍回报准确路径，同�
 })
 
 test('模型只带回同一入口的终端结果摘要，追问可以保存该结果，但不能让网页接着读取', async (t) => {
+  const prompts = []
   const { wx, mac, home } = setup(t, async (text, tools, sys) => {
+    prompts.push(sys)
     if (text === '上一批练习的时长是多少？') {
       const data = await tools.bash.execute({ command: 'echo RAW_LOCAL_QUERY' })
       return data.stdout.includes('RAW_LOCAL_QUERY') ? '三首曲子合起来练了 51 分钟。' : '没找到'
@@ -304,7 +306,13 @@ test('模型只带回同一入口的终端结果摘要，追问可以保存该�
   assert.match(done.body, /已写好/)
   assert.equal(readFileSync(join(home, 'Documents/练习.txt'), 'utf8'), '练琴 51 分钟')
   await wx('上一批练习的时长是多少？')
-  assert.match((await mac('把刚才的结果存进文稿')).body, /没拿到/)
+  renameSync(join(home, 'Documents/练习.txt'), join(home, 'Documents/原文.txt'))
+  prompts.length = 0
+  const reply = await mac('把刚才的结果存进文稿')
+  assert.ok(prompts.length)
+  assert.doesNotMatch(prompts.join('\n'), /51 分钟|RAW_LOCAL_QUERY/)
+  assert.equal(reply.meta.error, true)
+  assert.ok(!existsSync(join(home, 'Documents/练习.txt')))
 })
 
 test('模型请求被临时限流后允许恢复，不重放已执行的工具', async (t) => {

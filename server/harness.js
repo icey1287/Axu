@@ -4,9 +4,12 @@ import { observe, memoryRequest } from './learning.js'
 import { computerActions } from './computer-actions.js'
 import { createAssistant } from './assistant-tools.js'
 import { classify } from './decision.js'
-import { contextWords, developmentRequest, naturalAction, schedules, workspaceWords } from './language.js'
+import { contextWords, developmentRequest, naturalAction, compound } from './language.js'
+import { route, topicsIn, spacesIn } from './channels.js'
+import { scheduledItems, describeSchedule } from './automation.js'
+import { canChat } from './model-settings.js'
 import { pluginAction } from './plugin-actions.js'
-import { local, offerJob, taskReply, rememberQuestion, takeQuestion, taskTitle } from './followups.js'
+import { local, offerJob, taskReply, rememberQuestion, takeQuestion, taskProgress } from './followups.js'
 import { converse, recap, kindName, stamp, contextLevel, levels } from './context.js'
 import { need, safeError, UserError } from './errors.js'
 
@@ -59,72 +62,6 @@ export function parseInput(text) {
   return {}
 }
 
-function route(db, id, thread, text, via, allowCommands) {
-  const wx = via.startsWith('wx:')
-  const focus = wx ? 'focus.wx' : 'focus.mac'
-  // Share a conversation when first opened on Weixin, then hold its
-  // position independently of the Mac's most recently selected thread.
-  const channelKey = (space) => 'thread.' + via + '.' + space.id
-  function channel(space) {
-    if (!wx) return space
-    const saved = db.pref(channelKey(space))
-    if (saved) return db.thread(space, saved)
-    db.pref(channelKey(space), space.thread)
-    return space
-  }
-  let s = channel(db.space(id || db.pref(focus) || 1))
-  if (thread) s = db.thread(s, thread)
-  if (!allowCommands) return { s, text }
-  const words = workspaceWords(text)
-  const tagged = words.destination
-    ? [text, words.destination, words.text]
-    : text.match(/^#([^\s#]+)(?:\s+([\s\S]+))?$/)
-  const change = words.change ? [text, words.change] : text.match(/^(?:\/切换\s+|切换到|切到)\s*#?(\S+)$/)
-  const create = words.create
-    ? [text, words.create, words.kind]
-    : text.match(/^(?:\/新建\s+|新建工作区\s*)#?(\S+)(?:\s+(旅行|开发|日常))?$/)
-  if (tagged || change || create) {
-    if (create) s = db.create(create[1], { 旅行: 'travel', 开发: 'code' }[create[2]] || 'general')
-    else
-      s = need(
-        db.spaces().find((item) => item.name === (tagged || change)[1]),
-        '没找到这个工作区。可以说「看看我的工作区」，也可以告诉我想新建一个什么工作区。',
-      )
-    s = channel(s)
-    if (tagged?.[2]) return { s, text: tagged[2].trim(), once: true }
-    db.pref(focus, s.id)
-    return {
-      s,
-      answer: '已' + (create ? '新建并切到' : '切到') + '「' + s.name + '」，接下来的消息会留在这里。',
-    }
-  }
-  if (text === '/新对话' || words.fresh) {
-    s = db.newThread(s, { focus: !wx })
-    if (wx) db.pref(channelKey(s), s.thread)
-    return { s, answer: '好，我们另起一个话题。之前的对话还在，想接着聊时告诉我关键词。' }
-  }
-  if (words.resume) {
-    const candidates = db.all(
-      "SELECT DISTINCT t.id,t.title,t.at FROM threads t LEFT JOIN messages m ON m.space=t.space AND m.thread=t.id WHERE t.space=? AND (instr(t.title,?)>0 OR (m.role='user' AND instr(m.body,?)>0)) ORDER BY t.at DESC LIMIT 5",
-      s.id,
-      words.resume,
-      words.resume,
-    )
-    if (!candidates.length) return { s, answer: '没找到这段话题。可以说「看看我的对话」，再选一个关键词。' }
-    if (candidates.length > 1)
-      return {
-        s,
-        answer:
-          '有几段对话都提到了它。想接着聊哪一段？\n' +
-          candidates.map((t) => '「' + t.title + '」').join('\n'),
-      }
-    const target = candidates[0]
-    s = wx ? db.thread(s, target.id) : db.activate(s, target.id)
-    if (wx) db.pref(channelKey(s), s.thread)
-    return { s, answer: '已回到「' + (target.title || s.name) + '」。' }
-  }
-  return { s, text }
-}
 export function createHarness({
   db,
   config,
@@ -247,8 +184,18 @@ export function createHarness({
         ? 'single'
         : contextLevel(db, s)
     const literal = mode === 'auto' && level === 'single' && !text.startsWith('/')
-    const parsed =
-      control || (mode === 'auto' && !literal ? naturalAction(text, now()) || parseInput(text) : {})
+    const online = canChat(config)
+    const conversational = online && mode === 'auto' && !text.startsWith('/')
+    const parse = () => {
+      if (control) return control
+      if (mode !== 'auto' || literal) return {}
+      if (conversational && level !== 'space') return {}
+      if (conversational && compound(text) && !/^[@/]/.test(text)) return {}
+      const command = naturalAction(text, now(), { offline: !online }) || parseInput(text)
+      if (conversational && ['watch', 'document'].includes(command.op)) return {}
+      return command
+    }
+    const parsed = parse()
     const prior =
       !image &&
       !attachment &&
@@ -278,6 +225,7 @@ export function createHarness({
         photo,
         {
           via: via === 'mac' ? 'mac' : 'wechat',
+          channel: via,
           level,
           local: !!(parsed.kind || parsed.op || withMedia || mode !== 'auto'),
         },
@@ -305,8 +253,8 @@ export function createHarness({
                 preview(s.id + '.' + s.thread, partial)
               }
         const args = { db, s, text, before: source, config, signal, model, range, level, onText }
-        const makeAssistant = (material) =>
-          createAssistant({ ...args, via, browse, plugins, jobs, launch, actions, material })
+        const shared = { ...args, via, browse, plugins, jobs, launch, actions, goals, watches, routines, now }
+        const makeAssistant = (material) => createAssistant({ ...shared, material })
         if (withMedia) {
           const runTask =
             level === 'single'
@@ -337,13 +285,16 @@ export function createHarness({
         if (!result) assistant = makeAssistant()
         if (level !== 'single') args.assistant = assistant
         if (!result && !control && !literal && mode === 'auto')
-          result = memoryRequest({ ...args, question }) || (await assistant.answer(question))
+          result =
+            ((!conversational || !compound(text)) && memoryRequest({ ...args, question })) ||
+            (await assistant.answer(question))
         if (!result && !control && !literal && mode === 'auto')
           result = taskReply({ db, s, via, jobs, text, question })
         if (
           !control &&
           !literal &&
           !result &&
+          (level === 'space' || mode === 'plugin') &&
           !['定时', 'watch', '修改定时', '取消定时', '暂停', '恢复'].includes(parsed.op)
         )
           result = await pluginAction({
@@ -357,6 +308,7 @@ export function createHarness({
             mode,
             question,
             updatePlugin,
+            conversational,
           })
         let { op, body } = parsed
         if (['codex', 'agy', 'document', 'browser'].includes(mode)) {
@@ -367,33 +319,25 @@ export function createHarness({
           op = 'recap'
           body = polish ? '润色' : ''
         }
-        // A plain independent question does not pass through classification,
-        // automatic travel capture or model-selected tools.
         if (!result && !op && level === 'single') op = 'chat'
-        if (!result && !op && mode === 'auto' && !developmentRequest(text)) result = await assistant.direct()
-        if (!result && !op) {
-          const noQuestion =
-            !/[?？]|请问|如何|推荐|怎么|哪里|什么|会不会|有没有|打算|准备|想去|明天|预计|计划|能否|如果|吗[。！!]*$/.test(
-              text,
-            )
-          const lived =
-            noQuestion &&
-            /(刚才|刚刚|刚到|去了|吃了|喝了|走过|看到了|拍了|逛了|住在|到达了|路过了|今天.{0,18}了)/.test(
-              text,
-            )
-          if (developmentRequest(text)) op = 'coding'
-          else if (assistant.mixed || assistant.request.active || assistant.request.web) op = 'chat'
-          else if (level === 'space' && s.type === 'travel' && lived) result = save('moment', text)
-          else op = await router(config, text, signal)
-          signal.throwIfAborted()
-          if (op === 'plugin' && (!plugins || !/(?:插件|功能|阿序)/.test(text))) op = 'chat'
-          if (op === 'plugin') {
-            result = await pluginAction({ db, text, plugins, jobs, s, via, signal, mode: 'plugin' })
+        if (!result && !op && mode === 'auto' && (online || !developmentRequest(text)))
+          result = await assistant.direct()
+        if (!result && !op && online) {
+          // Optional classification is a hint, never an action, tool filter,
+          // permission or substitute for the full user message.
+          if (config.router || router !== classify) {
+            try {
+              const hint = await router(config, text, signal)
+              if (['moment', 'document', 'plugin', 'coding', 'recap'].includes(hint)) assistant.hint(hint)
+            } catch {
+              signal.throwIfAborted()
+            }
           }
-          if (op === 'moment' && level === 'space' && s.type === 'travel' && noQuestion)
-            result = save('moment', text)
-          if (op === 'moment') op = 'chat'
-          body ??= text
+          op = 'chat'
+        }
+        if (!result && !op) {
+          op = developmentRequest(text) ? 'coding' : 'chat'
+          body = text
         }
         if (!result)
           switch (op) {
@@ -420,20 +364,10 @@ export function createHarness({
               result = local(guide)
               break
             case '空间':
-              result = local(
-                db
-                  .spaces()
-                  .map((item) => '「' + item.name + '」' + (item.id === s.id ? ' · 当前' : ''))
-                  .join('\n'),
-              )
+              result = local(spacesIn(db, s))
               break
             case '对话':
-              result = local(
-                db
-                  .all('SELECT id,title FROM threads WHERE space=? ORDER BY at DESC LIMIT 15', s.id)
-                  .map((t) => '「' + (t.title || '新话题') + '」' + (t.id === s.thread ? ' · 当前' : ''))
-                  .join('\n') + '\n可以说「接着聊……」，带上话题中的关键词。',
-              )
+              result = local(topicsIn(db, s) + '\n可以说「接着聊……」，带上话题中的关键词。')
               break
             case '找':
             case '记忆': {
@@ -473,32 +407,7 @@ export function createHarness({
               break
             }
             case '任务': {
-              const items = db.all(
-                'SELECT * FROM jobs WHERE space=? AND thread=? ORDER BY id DESC LIMIT 6',
-                s.id,
-                s.thread,
-              )
-              const names = {
-                pending: '等你确认',
-                queued: '排队中',
-                running: '桌面处理中',
-                done: '已完成',
-                handed: '已交给桌面',
-                failed: '未完成',
-                cancelled: '已取消',
-                interrupted: '已中断',
-              }
-              const list =
-                items
-                  .map(
-                    (j) =>
-                      '「' +
-                      taskTitle(j) +
-                      '」' +
-                      (names[j.status] || '待查看') +
-                      (j.result ? '\n' + j.result.slice(0, 300) : ''),
-                  )
-                  .join('\n\n') || '这段对话还没有桌面任务。'
+              const list = taskProgress(db, s)
               const next = taskReply({ db, s, via, jobs, text: '待确认的任务' })
               if (next?.question)
                 result = local(
@@ -569,22 +478,15 @@ export function createHarness({
               break
             }
             case '订阅': {
-              const items = schedules(db, s, plugins)
-              result = local(
-                items
-                  .map(
-                    (r) =>
-                      (r.label || r.clock) + ' · ' + r.title + (r.enabled && !r.paused ? '' : '（已暂停）'),
-                  )
-                  .join('\n') || '还没有订阅。',
-              )
+              const items = scheduledItems(shared)
+              result = local(describeSchedule(items))
               break
             }
             case '取消定时':
             case '修改定时':
             case '暂停':
             case '恢复': {
-              const items = schedules(db, s, plugins).filter(
+              const items = scheduledItems(shared).filter(
                 (r) => body && (r.title.includes(body) || r.clock === body || r.url?.includes(body)),
               )
               need(items.length, '当前工作区没找到对应的提醒。可以说「看看我的订阅」。')
@@ -628,7 +530,12 @@ export function createHarness({
     result.meta = { ...result.meta, level }
     const message = db.say(s, 'assistant', result.body, null, result.meta)
     rememberQuestion(db, s, via, message, result.question)
-    return { body: result.body, meta: result.meta, message }
+    return {
+      body: result.body,
+      meta: result.meta,
+      message,
+      ...(result.control ? { space: result.space, thread: result.thread, control: true } : {}),
+    }
   }
   // A scheduled turn has no user control messages and does not consume a
   // pending confirmation. It can read the original workspace, never a newer chat.

@@ -72,7 +72,6 @@ async function deliver({ target, subject, content }, parent) {
 }
 
 export function deliveryTargets(text, urls) {
-  if (!/发送|发给|发到|寄给|转发|发封|发一封|发邮件|推送|webhook|\bpost\b/i.test(text)) return []
   return [...new Set([...urls, ...(text.match(/[a-z0-9][a-z0-9_.%+-]*@[a-z0-9.-]+\.[a-z]{2,}/gi) || [])])]
 }
 export function planDelivery(targets, args) {

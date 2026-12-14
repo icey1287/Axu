@@ -127,6 +127,12 @@ for await (let line of createInterface({ input: process.stdin })) {
         reply({ stopReason: 'end_turn' })
         continue
       }
+      if (behavior === 'delegate' && data.input !== '你好') {
+        assert.match(data.system, /proposeDesktop/)
+        chunk(JSON.stringify({ axu_tool: 'proposeDesktop', input: { purpose: 'development' } }))
+        reply({ stopReason: 'end_turn' })
+        continue
+      }
       chunk('后台')
       chunk(/跟上了吗|书店暗号/.test(data.input) ? JSON.stringify(data) : data.input)
       reply({ stopReason: 'end_turn' })

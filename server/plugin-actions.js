@@ -48,7 +48,7 @@ export function pluginRequest(text) {
   return null
 }
 
-function resolvePlugin(plugins, key, installedOnly = false) {
+export function resolvePlugin(plugins, key, installedOnly = false) {
   const all = plugins.list({ includeFiles: true }).filter((p) => !installedOnly || p.installed)
   const exact = all.find((p) => p.slug === key)
   if (exact) return exact
@@ -82,7 +82,7 @@ const cleanName = (name) =>
     .replace(/(?:这个)?插件$/, '')
     .trim()
 
-function details(plugins, item) {
+export function details(plugins, item) {
   const m = need(item.manifest, '这个插件还没准备好，请在 Mac 上查看。')
   const current = item.enabled && item.hash === item.active
   const body = [
@@ -180,6 +180,23 @@ async function reviewReply({ plugins, text, question }) {
   if (accept && /启用|就用这个版本|就用这一版/.test(value)) return local('你想启用哪个插件？告诉我名字就好。')
 }
 
+export function proposePlugin({ db, s, via, jobs, plugins }, request) {
+  const parent = request.key && resolvePlugin(plugins, request.key)
+  if (parent) need(!parent.bundled, '这是内置插件。可以让我另做一版，保留原来的工具。')
+  const slug = parent?.slug ?? plugins.slug()
+  const id = jobs.create(s, 'codex', request.prompt, via, slug)
+  return offerJob({ db, s, via, jobs, id, parent: parent?.manifest?.name })
+}
+export function proposeUninstall(item) {
+  need(!item.bundled && item.hash, '内置插件可以停用。')
+  return local(
+    '要卸载「' +
+      item.manifest.name +
+      '」吗？会移除源码、依赖、插件存储和相关定时设置，已经生成的作品会保留。',
+    {},
+    { ...review(item), kind: 'uninstall' },
+  )
+}
 export async function pluginAction({
   db,
   text,
@@ -191,20 +208,16 @@ export async function pluginAction({
   mode,
   question,
   updatePlugin,
+  conversational = false,
 }) {
   if (!plugins || !['auto', 'plugin'].includes(mode)) return
   if (mode === 'auto') {
-    const answer = await reviewReply({ plugins, text, question })
+    const answer = (!conversational || question) && (await reviewReply({ plugins, text, question }))
     if (answer) return answer
   }
+  if (conversational && mode === 'auto' && !text.startsWith('/')) return
   const request = mode === 'plugin' ? { prompt: text, key: updatePlugin } : pluginRequest(text)
-  if (request) {
-    const parent = request.key && resolvePlugin(plugins, request.key)
-    if (parent) need(!parent.bundled, '这是内置插件。可以让我另做一版，保留原来的工具。')
-    const slug = parent?.slug ?? plugins.slug()
-    const id = jobs.create(s, 'codex', request.prompt, via, slug)
-    return offerJob({ db, s, via, jobs, id, parent: parent?.manifest?.name })
-  }
+  if (request) return proposePlugin({ db, s, via, jobs, plugins }, request)
   const value = phrase(text).replace(/[？?]$/, '')
   if (
     text === '/插件' ||
@@ -244,17 +257,7 @@ export async function pluginAction({
       return details(plugins, resolvePlugin(plugins, name))
   }
   const remove = value.match(/^(?:请|帮我)?卸载\s*[「“]?([\p{L}\d_\-]{1,32}?)[」”]?(?:这个插件|插件)$/u)
-  if (remove) {
-    const item = resolvePlugin(plugins, remove[1])
-    need(!item.bundled && item.hash, '内置插件可以停用。')
-    return local(
-      '要卸载「' +
-        item.manifest.name +
-        '」吗？会移除源码、依赖、插件存储和相关定时设置，已经生成的作品会保留。',
-      {},
-      { ...review(item), kind: 'uninstall' },
-    )
-  }
+  if (remove) return proposeUninstall(resolvePlugin(plugins, remove[1]))
   const change = phrase(text).match(
     /^(?:请|帮我)?\/?(停用|禁用|回退|退回上一版)\s*[「“]?([\p{L}\d_\-]{1,32}?)[」”]?(?:这个插件|插件)?$/u,
   )

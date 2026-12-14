@@ -190,7 +190,7 @@ export async function converse({
   const refs = new Map(memories.map((m) => [m.id, m]))
   const documents = new Set(initialDocuments)
   const memory =
-    level === 'space' && (!material || /记忆|偏好|工作区/.test(text))
+    level === 'space'
       ? async (keyword) => {
           const found = db.find(s, keyword)
           const extra = found.filter((m) => !refs.has(m.id))
@@ -218,9 +218,8 @@ export async function converse({
         ...history.map((m) => m.content),
         ...system.split('\n').slice(1),
       ].join('\n'),
-      document,
+      learning,
     })
-    if (learning?.tool && tools) tools.suggestMemory = learning.tool
     let instruction = document ? prompts.document : prompts.chat
     if (level === 'single')
       instruction = document
@@ -252,15 +251,7 @@ export async function converse({
       signal?.throwIfAborted()
       const remaining = assistant.loop.missing({ document })
       if (remaining.length && !assistant.finished()) {
-        const missingSource =
-          !history.length &&
-          !material &&
-          /(?:刚才|刚刚|上次|上面|上一条|之前).{0,7}(?:结果|结论|回答|内容)/.test(text)
-        const reason =
-          assistant.problem() ||
-          (missingSource
-            ? '没拿到之前的内容，请在原来的对话里接着说，或直接告诉我要处理哪段内容。'
-            : '可以换个来源或补充路径再试。')
+        const reason = assistant.problem() || '可以换个来源或补充路径再试。'
         return {
           body: '还没完成' + remaining.join('、') + '。' + reason,
           meta: { ...assistant.meta(), error: true, local: true },
@@ -272,8 +263,8 @@ export async function converse({
     if (assistant?.problem() && !facts.actions?.length)
       return { body: assistant.problem(), meta: { error: true, local: true } }
 
-    if (explicitWeb && !facts.links?.length) return assistant.explicit(assistant.request.query, true)
-    const body = prose(raw)
+    const receipt = assistant?.receipts.text()
+    const body = receipt || prose(raw)
     if (!body) throw Error('无正文')
     const trace = {
       ...facts,
@@ -281,7 +272,7 @@ export async function converse({
       documents: [...documents],
       historyCount: history.length,
     }
-    if (document && !assistant?.loop?.noSave && !facts.doc && !facts.created?.length) {
+    if (document && !receipt && !facts.doc && !facts.created?.length) {
       const title = body.match(/^#\s+(.+)$/m)?.[1] || text.slice(0, 36)
       const doc = db.doc(s, title, body)
       return {
@@ -297,6 +288,7 @@ export async function converse({
       ? modelError(e)
       : '请在 Mac 上打开「设置 → 对话模型」，选择已有 Agent、模型 API 或本地模型'
     const facts = assistant?.meta() || {}
+    if (assistant?.receipts.text()) return { body: assistant.receipts.text(), meta: facts }
     if (explicitWeb && !facts.actions && !assistant.problem()) {
       // Explicit public searches can still return source links without
       // submitting a second request to a rate-limited model.

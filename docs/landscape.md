@@ -42,6 +42,8 @@
 - 阿序通过 [ACP TypeScript SDK](https://github.com/agentclientprotocol/typescript-sdk) 接入 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/acp/acp) 和 [Antigravity](https://antigravity.google/docs/cli/acp/)。DSH 使用临时会话目录，模型菜单区分账号和 API 两种来源。Antigravity 的日常对话通过 ACP 在后台运行，桌面任务由 [Sidecar](https://antigravity.google/docs/sidecars/) 转交给绑定的项目。
 - 兼容 API 与回环地址上的本地模型复用 AI SDK。独立意图判断默认关闭。计划任务、插件激活和桌面派工都由阿序执行，模型生成的一句「确认」不产生授权。
 
+工具调用参考了 Pi 的[执行循环](https://github.com/earendil-works/pi/blob/main/packages/agent/src/agent-loop.ts)和[工具集合](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/src/core/tools/index.ts)。阿序复用 AI SDK 的 `ToolLoopAgent` 管理多步调用，API 和文本协议共享 Zod 参数定义。工具按配置、会话范围和运行环境注册。执行时核对来源、目标和确认状态，回执来自工具结果。新增能力可以直接注册工具。
+
 ## 已有方案做到哪里
 
 | 方案 | 公开资料可确认的能力 | 对 Axu 的启发 |

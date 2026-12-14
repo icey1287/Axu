@@ -67,6 +67,27 @@ export function createWatches({ db, config, notify = () => {}, read = readPublic
     db.run('UPDATE watches SET enabled=? WHERE id=?', Number(enabled), id)
     if (!enabled) running.get(id)?.abort()
   }
+  function change(id, patch) {
+    const row = get(id)
+    need(!running.has(id), '请先暂停正在执行的任务。')
+    const clock = patch.clock ?? row.clock
+    const value = patch.prompt ?? row.prompt
+    need(/^([01]\d|2[0-3]):[0-5]\d$/.test(clock), '请使用 24 小时制的具体时间。')
+    need(value.length <= 800, '任务内容过长。')
+    need(
+      !db.get(
+        'SELECT id FROM watches WHERE id<>? AND space=? AND prompt=? AND clock=? AND url=?',
+        id,
+        row.space,
+        value,
+        clock,
+        row.url,
+      ),
+      '已有相同任务。',
+    )
+    db.run('UPDATE watches SET prompt=?,clock=? WHERE id=?', value, clock, id)
+    return get(id)
+  }
   function remove(id) {
     running.get(id)?.abort()
     db.run('DELETE FROM watches WHERE id=?', id)
@@ -182,6 +203,7 @@ export function createWatches({ db, config, notify = () => {}, read = readPublic
   return {
     add,
     toggle,
+    change,
     remove,
     execute,
     tick,

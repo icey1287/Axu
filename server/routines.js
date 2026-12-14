@@ -36,6 +36,27 @@ export function createRoutines({ db, plugins, notify = () => {} }) {
     db.run('UPDATE routines SET enabled=? WHERE id=?', Number(state), id)
     if (!state) running.get(id)?.abort()
   }
+  function change(id, patch) {
+    const row = get(id)
+    need(!running.has(id), '请先暂停正在执行的任务。')
+    const clock = patch.clock ?? row.clock
+    const value = patch.prompt ?? row.input
+    need(/^([01]\d|2[0-3]):[0-5]\d$/.test(clock), '请使用 24 小时制的具体时间。')
+    need(value.length <= 1200, '任务内容过长。')
+    need(
+      !db.get(
+        'SELECT id FROM routines WHERE id<>? AND space=? AND input=? AND clock=? AND slug=?',
+        id,
+        row.space,
+        value,
+        clock,
+        row.slug,
+      ),
+      '已有相同任务。',
+    )
+    db.run('UPDATE routines SET input=?,clock=? WHERE id=?', value, clock, id)
+    return get(id)
+  }
   function remove(id) {
     running.get(id)?.abort()
     db.run('DELETE FROM routines WHERE id=?', id)
@@ -98,6 +119,7 @@ export function createRoutines({ db, plugins, notify = () => {} }) {
     get,
     add,
     toggle,
+    change,
     remove,
     execute,
     start,

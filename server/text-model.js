@@ -26,18 +26,29 @@ function proposal(answer) {
   )
   return { name: parsed.axu_tool, params: parsed.input ?? {} }
 }
+function compactSchema(schema) {
+  const fields =
+    schema.properties &&
+    Object.entries(schema.properties).map(
+      ([key, item]) => key + (schema.required?.includes(key) ? '' : '?') + ':' + compactSchema(item),
+    )
+  const type = fields
+    ? '{' + fields.join(', ') + '}'
+    : schema.items
+      ? '[' + compactSchema(schema.items) + ']'
+      : schema.enum?.join('|') || schema.anyOf?.map(compactSchema).join('|') || schema.type
+  return type + (schema.description ? '（' + schema.description + '）' : '')
+}
 function description(tools) {
   return Object.entries(tools)
-    .map(([name, tool]) => {
-      const { properties, required } = z.toJSONSchema(tool.inputSchema, { target: 'draft-7' })
-      const fields = Object.entries(properties)
-        .map(
-          ([key, schema]) =>
-            key + (required?.includes(key) ? '' : '?') + ' ' + (schema.enum?.join('|') || schema.type),
-        )
-        .join(', ')
-      return name + '(' + fields + ') ' + tool.description
-    })
+    .map(
+      ([name, tool]) =>
+        name +
+        '(' +
+        compactSchema(z.toJSONSchema(tool.inputSchema, { target: 'draft-7' })).slice(1, -1) +
+        ') ' +
+        tool.description,
+    )
     .join('\n')
 }
 

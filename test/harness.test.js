@@ -10,7 +10,7 @@ test('一个微信窗口里切换、临时路由、另开对话和恢复', async
   const h = createHarness(ctx)
   const send = (text) => h.submit({ via: 'wx:owner', text })
   assert.equal((await send('/新建 海边两日 旅行')).space, 4)
-  await send('今天在候船厅弹了夜曲')
+  await send('记下 今天在候船厅弹了夜曲')
   const a = await send('#日常 记下 今晚弹了钢琴')
   assert.equal(a.once, true)
   assert.equal(a.space, 1)

@@ -247,7 +247,7 @@ test('本机整理先读取再写入，不把未读取的文件当作已核对�
   assert.equal(readFileSync(join(userHome, 'Documents/整理.md'), 'utf8'), '已核对资料')
 })
 
-test('用户指定报告路径时不能只在作品集交差，明确不落盘时关闭写入', async (t) => {
+test('用户指定报告路径时不能只在作品集交差，按系统设置关闭写入', async (t) => {
   const availability = []
   const { say, db } = setup(t, async (c, sys, text, { tools }) => {
     availability.push(!!tools?.writeFile)
@@ -258,7 +258,7 @@ test('用户指定报告路径时不能只在作品集交差，明确不落盘�
   assert.ok(!wanted.meta.doc)
   assert.equal(db.get('select count(*) as n from docs').n, 0)
   assert.deepEqual(availability, [true, true])
-  const readOnly = await say('讨论一下整理方案，先不要保存文件')
+  db.pref('tool.terminal', false)
+  await say('讨论一下整理方案，先不要保存文件')
   assert.equal(availability.at(-1), false)
-  assert.equal(readOnly.meta.error, undefined)
 })

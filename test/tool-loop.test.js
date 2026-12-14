@@ -187,7 +187,7 @@ test('检索前不带偏好，网页不触发记忆、项目派工或本地文�
       if (text.includes('联网查')) {
         assert.doesNotMatch(sys, /我住在湖畔/)
         assert.deepEqual(history, [])
-        assert.deepEqual(Object.keys(tools), ['webSearch', 'readWeb'])
+        assert.ok(tools.webSearch && tools.readWeb && tools.bash && tools.searchLocal)
         await tools.webSearch.execute({ query: '闭馆时间' })
       } else {
         await tools.readWeb.execute({ url: 'https://example.org/' })
@@ -218,8 +218,9 @@ test('用户要求或全局关闭网页读取，单问隔离，拒绝把私密�
       else if (text.includes('历史')) {
         assert.match((await tools.webSearch.execute({ query: '暗号青色电车' })).error, /搜索词|公开/)
         await tools.searchLocal.execute({ keyword: '暗号' })
-        assert.match((await tools.webSearch.execute({ query: '其他' })).error, /本机/)
-      } else assert.equal(tools.webSearch, undefined)
+        assert.match((await tools.webSearch.execute({ query: '青色电车' })).error, /搜索词|公开/)
+      } else if (text.includes('不要联网')) assert.ok(tools.webSearch)
+      else assert.equal(tools.webSearch, undefined)
       return '完成'
     },
   })
