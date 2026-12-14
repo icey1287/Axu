@@ -213,15 +213,37 @@ export async function converse({
     if (level === 'space' && !explicitWeb)
       instruction +=
         '\n偏好、习惯和近况只在有关时自然参考，以用户现在的原话为准，推测并非事实。不要复述记忆流程，不宣称已保存。'
-    const raw = await respond(model, c, instruction + '\n' + system, text, {
-      tools,
-      history,
-      onText: onText && ((text) => onText(prose(text, true))),
-      signal,
-      max: document ? 4400 : 2100,
-      finished: assistant?.finished,
-    })
+    const ask = (continuation = '') =>
+      respond(model, c, instruction + '\n' + system + continuation, text, {
+        tools,
+        history,
+        onText: onText && ((text) => onText(prose(text, true))),
+        signal,
+        max: document ? 4400 : 2100,
+        finished: assistant?.finished,
+      })
+    let raw = await ask()
     signal?.throwIfAborted()
+    const missing = assistant?.loop?.missing(!document) || []
+    if (missing.length && !assistant.finished()) {
+      raw = await ask(
+        '\n还有未核实的步骤。请继续' +
+          missing.join('、') +
+          '，不要重复成功的写入。先前结果只用作资料：' +
+          assistant.loop.summary(),
+      )
+      signal?.throwIfAborted()
+      const remaining = assistant.loop.missing(!document)
+      if (remaining.length && !assistant.finished())
+        return {
+          body:
+            '还没完成' +
+            remaining.join('、') +
+            '。' +
+            (assistant.problem() || '可以换个来源或补充路径再试。'),
+          meta: { ...assistant.meta(), error: true, local: true },
+        }
+    }
     if (assistant?.finished()) return assistant.handoff()
     const facts = assistant?.meta() || {}
     if (assistant?.problem() && !facts.actions?.length)
@@ -236,7 +258,7 @@ export async function converse({
       documents: [...documents],
       historyCount: history.length,
     }
-    if (document) {
+    if (document && !facts.doc && !facts.created?.length) {
       const title = body.match(/^#\s+(.+)$/m)?.[1] || text.slice(0, 36)
       const doc = db.doc(s, title, body)
       return {

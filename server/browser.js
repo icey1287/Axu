@@ -126,10 +126,10 @@ async function inspectPage(page, url) {
   need(result.text.trim().length >= 12, '网页没有可读内容。')
   return result
 }
-export async function readPublic(c, input, signal, { domains } = {}) {
+export async function readPublic(c, input, signal, { domains, render = false } = {}) {
   const u = publicURL(input)
   if (domains) need(domains.includes(u.hostname), '域名未获授权')
-  if (!dynamicSite(u.hostname)) {
+  if (!render && !dynamicSite(u.hostname)) {
     try {
       const timeout = AbortSignal.timeout(8500)
       const resource = await getPublic(u.href, {
@@ -302,14 +302,14 @@ export async function summarizePage(c, page, prompt, signal, model = complete) {
 
 export function createBrowser(config, reader = readPublic, model = complete) {
   const pages = pLimit(2)
-  const read = (c, url, signal) =>
+  const read = (c, url, signal, options) =>
     pages(() => {
       signal?.throwIfAborted()
-      return reader(c, url, signal)
+      return reader(c, url, signal, options)
     })
-  async function fetchPage({ body, search, signal }) {
+  async function fetchPage({ body, search, signal, render }) {
     signal?.throwIfAborted()
-    if (!search) return read(config, publicURL(body).href, signal)
+    if (!search) return read(config, publicURL(body).href, signal, { render })
     let problem
     for (const prefix of [
       'https://cn.bing.com/search?format=rss&q=',

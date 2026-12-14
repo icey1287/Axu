@@ -28,6 +28,19 @@ struct Topic: Decodable {
 }
 struct Citation: Decodable, Hashable { let title, url: String }
 struct LocalReference: Decodable { let name, path: String }
+struct ToolStep: Decodable {
+    let label, status: String
+    var detail: String {
+        switch status {
+        case "verified": "已核对"
+        case "failed": "未成功"
+        case "cancelled": "已停止"
+        case "pending": "待确认"
+        case "running": "进行中"
+        default: "已完成"
+        }
+    }
+}
 struct Metadata: Decodable {
     let via, kind, plugin, confirmation: String?
     let memory, job, doc: Int?
@@ -37,6 +50,7 @@ struct Metadata: Decodable {
     let refs, context, documents, learned: [Int]?
     let links: [Citation]?
     let actions: [String]?
+    let steps: [ToolStep]?
     let files: [LocalReference]?
 }
 struct ChatLine: Decodable, Identifiable {

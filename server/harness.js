@@ -312,7 +312,7 @@ export function createHarness({
               text,
             )
           if (developmentRequest(text)) op = 'coding'
-          else if (assistant.request.active || assistant.request.web) op = 'chat'
+          else if (assistant.mixed || assistant.request.active || assistant.request.web) op = 'chat'
           else if (level === 'space' && s.type === 'travel' && lived) result = save('moment', text)
           else op = await router(config, text, signal)
           signal.throwIfAborted()

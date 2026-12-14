@@ -127,7 +127,8 @@ export function planFile(mac, op, args) {
   }
   if (!original) {
     writeFileSync(file, data, { flag: 'wx', mode: 0o600 })
-    return { path, created: true, bytes: data.length }
+    need(bytes(file, validate(file, root)).equals(data), '已尝试保存，但未能核对文件内容。请在访达中检查。')
+    return { path, created: true, bytes: data.length, verified: true }
   }
   return {
     kind: deleting ? 'delete' : 'overwrite',
@@ -140,6 +141,10 @@ export function planFile(mac, op, args) {
         return local('已把「' + path + '」移到废纸篓。', { actions: ['移到废纸篓'] })
       }
       writeReplacement(file, original, data)
+      need(
+        bytes(file, validate(file, current.root)).equals(data),
+        '已尝试更新，但未能核对文件内容。请检查原件。',
+      )
       return local('已更新「' + path + '」。', {
         actions: ['更新文件'],
         files: [{ path, name: basename(path), folder: false }],

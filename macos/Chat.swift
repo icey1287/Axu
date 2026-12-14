@@ -392,7 +392,22 @@ private struct Bubble: View {
                             Text(line.at.date.label("HH:mm")).font(.system(size: 11.5)).foregroundStyle(
                                 Color.faint)
                         }.padding(.top, 4)
-                        if let steps = meta.actions, !steps.isEmpty {
+                        if let steps = meta.steps, steps.count > 1 {
+                            DisclosureGroup {
+                                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                                    HStack {
+                                        Text("\(index + 1)  " + step.label)
+                                        Spacer()
+                                        Text(step.detail).foregroundStyle(
+                                            step.status == "failed" ? Color.burnt : Color.hint)
+                                    }
+                                }
+                            } label: {
+                                Text(
+                                    "执行了 \(steps.count) 步"
+                                        + (steps.contains { $0.status == "verified" } ? " · 已核对保存结果" : ""))
+                            }.font(.system(size: 12, weight: .medium)).foregroundStyle(Color.leaf)
+                        } else if let steps = meta.actions, !steps.isEmpty {
                             Label(steps.joined(separator: "  ›  "), systemImage: "checkmark.circle")
                                 .font(.system(size: 12, weight: .medium)).foregroundStyle(Color.leaf)
                                 .accessibilityLabel("已完成" + steps.joined(separator: "，"))

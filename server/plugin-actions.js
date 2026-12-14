@@ -19,7 +19,14 @@ export function pluginRequest(text) {
   const revise = phrase.match(
     /^(?:改一下|修改|更新|调整|改进|完善|升级|给|为|把)\s*[「“『"【]?([^「」“”『』"【】，,：:\s]{1,48}?)[」”』"】]?\s*(?:这个|的)?插件[，,：:\s]*([\s\S]+)$/,
   )
-  if (revise && !/^(?:一个|个|新|我|我写|我做)$/.test(revise[1]))
+  if (
+    revise &&
+    (!/^(把|给|为)/.test(phrase) ||
+      /^(?:的.{0,18})?(?:再|也|新|请|加上)?(?:加|做|开发|增|添|支持|改|换|更|修|补|扩|优化|去掉|适配|调整|升级)/.test(
+        revise[2],
+      )) &&
+    !/^(?:一个|个|新|我|我写|我做)$/.test(revise[1])
+  )
     return { key: revise[1], prompt: revise[2].trim() }
   if (!wants && /^(?:有|一个)/.test(phrase)) return null
   const build = phrase.match(
