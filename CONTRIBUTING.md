@@ -11,6 +11,7 @@
 | [macos/Axu.swift](macos/Axu.swift) · [CoreLink](macos/CoreLink.swift) · [Workspace](macos/Workspace.swift) | AppKit 窗口和菜单栏、原生交互、子进程生命周期、按会话刷新 |
 | [main](server/main.js) · [controller](server/controller.js) | 单实例锁、私有标准输入输出管道和类型校验 |
 | [harness](server/harness.js) · [context](server/context.js) · [store](server/store.js) | 指令与意图、按会话排队、检索、记录和本地存储 |
+| [Codex 对话](server/codex-history.js) · [模拟索引](test/fixtures/codex-history.mjs) | 按问题读取本机对话，区分本人发言与最终回复，按入口、话题和时间范围延续追问 |
 | [工具注册](server/assistant-tools.js) · [文字后端](server/text-model.js) · [本机访问](server/mac.js) | 按对话提供工具、复用 AI SDK 分步执行、保留真实的文件和网页来源 |
 | [plugins](server/plugins.js) · [sandbox](server/sandbox.js) | 内容指纹、版本快照、权限检查、隔离试跑、成功后统一提交 |
 | [对话设置](server/model-settings.js) · [后台 Agent](server/chat-agents.js) | 每个角色按完整服务地址保存凭据，封装 Codex App Server、DSH 和 Antigravity ACP |
