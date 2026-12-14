@@ -58,14 +58,19 @@ try {
     join(contents, 'Info.plist'),
     verify ? plist.replace('org.axuapp.axu', 'org.axuapp.verification') : plist,
   )
-  cpSync('art', join(resources, 'Art'), { recursive: true })
-  const icon = '.build/AppIcon.icns'
+  mkdirSync(join(resources, 'Art'))
+  for (const name of ['sun.svg', 'coast.webp', 'tools.webp']) {
+    cpSync(join('art', name), join(resources, 'Art', name))
+  }
+  const icon = 'macos/AppIcon.icns'
   if (!existsSync(icon) || process.argv.includes('--icon')) {
     const set = join(temp, 'AppIcon.iconset')
     mkdirSync(set)
     run('/usr/bin/xcrun', [...common, 'scripts/icon.swift', '-o', join(temp, 'make-icon')])
     run(join(temp, 'make-icon'), [set])
-    run('/usr/bin/iconutil', ['-c', 'icns', '-o', icon, set])
+    const nextIcon = join(temp, 'AppIcon.icns')
+    run('/usr/bin/iconutil', ['-c', 'icns', '-o', nextIcon, set])
+    renameSync(nextIcon, icon)
   }
   cpSync(icon, join(resources, 'AppIcon.icns'))
   await bundle(join(resources, 'Core'))

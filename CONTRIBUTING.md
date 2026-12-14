@@ -35,6 +35,8 @@ npm run test:mac
 
 `npm run format` 整理 JS，`npm run format:mac` 整理 Swift。构建工具只在项目中为重复的 SwiftBridging 模块声明创建 VFS 覆盖层，不编辑本机 SDK。
 
+标准构建直接使用仓库内的 `macos/AppIcon.icns`。改动 `art/sun.svg` 或 `scripts/icon.swift` 后，在 Mac 上运行 `npm run build -- --icon` 重新生成图标并一起提交。
+
 ### 可选的真实集成检查
 
 下列命令涉及外部服务或会留下桌面会话，不属于离线测试。
