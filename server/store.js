@@ -106,11 +106,11 @@ export function openStore(home, changed = () => {}) {
     run('UPDATE spaces SET thread=? WHERE id=?', id, s.id)
     return next
   }
-  function newThread(s) {
+  function newThread(s, { focus = true } = {}) {
     return atomic(() => {
       const id = get('SELECT max(id)+1 AS id FROM threads WHERE space=?', s.id).id
       run('INSERT INTO threads VALUES(?,?,?,?)', s.id, id, '', Date.now())
-      return activate(s, id)
+      return focus ? activate(s, id) : { ...s, thread: id }
     })
   }
   function say(s, role, body, photo = null, meta = {}) {

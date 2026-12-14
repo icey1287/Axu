@@ -189,7 +189,10 @@ struct SpacePicker: View {
                 }
             }
             Divider()
-            Button("新建工作区…") { ws.present(.space) }
+            Button("新建工作区…") {
+                ws.openWindow?()
+                ws.present(.space)
+            }
         } label: {
             HStack(spacing: 7) {
                 SpaceMark(space: state.space, size: 21)

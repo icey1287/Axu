@@ -117,3 +117,97 @@ test('定时插件仅执行一次，禁用后自动挂起，后台结果落回�
   assert.equal(db.history(s).length, 1)
   assert.equal(db.history(other).length, 0)
 })
+
+test('从 Finder 导入与导出只复制源码，重导相同包不产生副本，重名不覆盖也不授权', async (t) => {
+  const { db, home, plugins, put } = setup(t)
+  const { unzipSync, zipSync, strToU8 } = await import('fflate')
+  const { readdirSync, symlinkSync } = await import('node:fs')
+  const path = join(home, 'incoming.zip')
+  const first = put("function run(i,a){a.put('x',i.text);return '值' + i.text}")
+  writeFileSync(join(plugins.pathFor('demo'), '.env'), 'PRIVATE_DATA')
+  await plugins.enable(first)
+  await plugins.invoke('demo', db.space(1), '仅属于这台 Mac 的记录')
+  const { bytes, name } = plugins.exportPackage(first)
+  assert.equal(name, 'demo.zip')
+  const entries = unzipSync(bytes)
+  assert.deepEqual(Object.keys(entries).sort(), ['demo/axu.json', 'demo/index.js'])
+  for (const buf of Object.values(entries))
+    assert.doesNotMatch(Buffer.from(buf).toString(), /PRIVATE_DATA|这台 Mac/)
+  writeFileSync(path, bytes)
+  assert.deepEqual(plugins.importPackage(path), { slug: 'demo', hash: first, existing: true })
+  entries['demo/index.js'] = strToU8("function run(){ return '值2' }")
+  writeFileSync(path, zipSync(entries))
+  const incoming = plugins.importPackage(path)
+  assert.notEqual(incoming.slug, 'demo')
+  assert.equal(incoming.existing, false)
+  assert.equal(plugins.active('demo').hash, first)
+  assert.equal(plugins.active(incoming.slug), undefined)
+  assert.equal(plugins.importPackage(path).existing, true)
+  assert.deepEqual(readdirSync(plugins.pathFor(incoming.slug)).sort(), ['axu.json', 'index.js'])
+  assert.equal((await plugins.preview(incoming.hash, '')).body, '值2')
+  assert.throws(() => plugins.importPackage(join(home, 'missing')))
+  const linked = join(home, 'linked')
+  symlinkSync(plugins.pathFor('demo'), linked)
+  assert.throws(() => plugins.importPackage(linked))
+  const count = plugins.list().length
+  for (const extra of [
+    '../x',
+    'demo/../../index.js',
+    'evil/index.js',
+    'demo/run.sh',
+    'axu.json',
+    'demo/index.js',
+  ]) {
+    writeFileSync(
+      path,
+      zipSync({ ...entries, [extra]: strToU8('x'.repeat(extra === 'demo/index.js' ? 96001 : 1)) }),
+    )
+    assert.throws(() => plugins.importPackage(path))
+    assert.equal(plugins.list().length, count)
+  }
+})
+
+test('说出想法就可开发，用名字和命令改既有插件，不把用法提问当派工', async (t) => {
+  const ctx = setup(t)
+  const { plugins, put } = ctx
+  const { pluginRequest } = await import('../server/plugin-actions.js')
+  for (const q of [
+    '阿序，让 Codex 给我开发一个记录咖啡的插件',
+    '我希望有个功能，记录开销',
+    '让Codex帮我写个碳足迹插件',
+    '我想做一个提醒我买咖啡的插件',
+    '我需要一个钢琴插件',
+    '/开发插件 每天整理待办',
+    '用codex给我写一个咖啡插件',
+  ]) {
+    assert.ok(pluginRequest(q)?.prompt, q)
+  }
+  for (const q of [
+    '有没有统计开销的插件',
+    '给我介绍一下插件怎么用',
+    '这个功能好用吗？',
+    '/codex 看看插件怎么实现',
+    '我喜欢这个插件',
+  ])
+    assert.equal(pluginRequest(q), null, q)
+  const hash = put("function run(){ return '值' }")
+  const jobs = createJobs({ ...ctx, runAgent: () => assert.fail('未经确认不应派工') })
+  const h = createHarness({ ...ctx, jobs })
+  for (const text of [
+    '给「试验」插件增加撤销',
+    '/更新插件 加一 支持批量',
+    '/修改插件 /加一 可以撤销',
+    '更新试验插件，改用日期分组',
+  ]) {
+    const result = await h.submit({ text })
+    assert.equal(result.meta.plugin, 'demo', result.body)
+    assert.equal(jobs.get(result.meta.job).status, 'pending')
+  }
+  assert.match((await h.submit({ text: '/插件 加一' })).body, /独立存储/)
+  assert.match((await h.submit({ text: '/更新插件 练琴 自定义' })).body, /内置插件/)
+  assert.equal(plugins.byHash(hash).slug, 'demo')
+  const special = await h.submit({ text: '记下 每天看了几页书，做成统计', mode: 'plugin' })
+  assert.ok(special.meta.job)
+  assert.equal(special.meta.memory, undefined)
+  assert.equal((await h.submit({ text: '#旅行手记', mode: 'plugin' })).space, 1)
+})

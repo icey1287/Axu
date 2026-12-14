@@ -221,6 +221,7 @@ struct PluginsPage: View {
     }
     var body: some View {
         PageLayout("插件", "说出需要的功能，让 Codex Desktop 开发。试用后再决定是否启用。") {
+            Push("导入", icon: "square.and.arrow.down") { ws.importPlugin() }
             Push("开发新插件", icon: "puzzlepiece.extension", primary: true) { ws.present(.build(nil, "")) }
         } content: {
             HStack(spacing: 14) {

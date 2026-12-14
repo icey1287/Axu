@@ -299,6 +299,7 @@ struct PluginReview: View {
                     if m.permissions.contains("model") { Text("允许向对话模型发送文字。").captioned(.burnt) }
                     if m.permissions.contains("web") { Text("插件可把参数放入获准域名的请求，请核对源码和数据范围。").captioned(.burnt) }
                 }
+                if let problem = item.error { Text(problem).captioned(.clay) }
                 if !fingerprint.isEmpty {
                     HStack(spacing: 10) {
                         Quiet(code.isEmpty ? "审阅源码" : "收起源码", "chevron.left.forwardslash.chevron.right") {
@@ -306,8 +307,12 @@ struct PluginReview: View {
                         }
                         Quiet("运行 \(m.tests.count) 个用例", "play") { run("test") }
                         if running { ProgressView().controlSize(.small) }
-                        if !details.isEmpty { Text(details).captioned(.leaf) }
+                        Spacer()
+                        Quiet("导出插件", "square.and.arrow.up") {
+                            ws.export("exportPlugin", params: ["hash": fingerprint])
+                        }.help("只导出清单和脚本，不包含个人记录")
                     }
+                    if !details.isEmpty { Text(details).captioned(.leaf) }
                     if !code.isEmpty {
                         ScrollView([.vertical, .horizontal]) {
                             Text(verbatim: code).font(.system(size: 12, design: .monospaced)).textSelection(
@@ -334,6 +339,7 @@ struct PluginReview: View {
                     }
                 }
             }
+            if item.manifest == nil { Text(item.error ?? "尚未找到有效插件。").captioned(.clay) }
             if item.hash != nil && fingerprint != item.hash { Text("文件已经更新，请关闭后重新审阅。").captioned(.clay) }
             HStack {
                 if !item.bundled { Quiet("让 Codex 修改", "square.and.pencil") { ws.present(.build(item.slug, "")) } }

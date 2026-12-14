@@ -200,8 +200,28 @@ import UniformTypeIdentifiers
         change("memory", ["id": id, "delete": true], note: "已删除记忆", close: true)
     }
     func export(_ method: String, id: Int, zip: Bool = false) {
+        export(method, params: ["id": id, "zip": zip])
+    }
+    func importPlugin() {
+        let dialog = NSOpenPanel()
+        dialog.title = "导入阿序插件"
+        dialog.message = "选择插件文件夹或 ZIP 包。导入后请先检查权限和源码。"
+        dialog.prompt = "导入"
+        dialog.canChooseDirectories = true
+        dialog.canChooseFiles = true
+        dialog.allowsMultipleSelection = false
+        dialog.allowedContentTypes = [.zip, .folder]
+        guard dialog.runModal() == .OK, let url = dialog.url else { return }
         perform { [self] in
-            let item = try await link.call(method, ["id": id, "zip": zip], as: FileReply.self)
+            let info = try await link.call("importPlugin", ["path": url.path], as: PluginImport.self)
+            try await sync()
+            present(.plugin(info.slug))
+            if info.existing { toast("已打开相同版本") }
+        }
+    }
+    func export(_ method: String, params: Params) {
+        perform { [self] in
+            let item = try await link.call(method, params, as: FileReply.self)
             let dialog = NSSavePanel()
             dialog.nameFieldStringValue = item.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(
                 of: ":", with: "-")

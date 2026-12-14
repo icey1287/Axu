@@ -68,9 +68,13 @@
             app.window.setContentSize(.init(width: 1170, height: 795))
             let sample = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(
                 "examples/travel-expenses")
-            let local = URL(fileURLWithPath: ws.snapshot!.system.pluginPath).appendingPathComponent(
-                "travel-expenses")
-            try fm.copyItem(at: sample, to: local)
+            let imported = try await ws.link.call("importPlugin", ["path": sample.path], as: PluginImport.self)
+            try check(imported.slug == "travel-expenses" && !imported.existing, "选择文件夹导入失败")
+            let package = try await ws.link.call("exportPlugin", ["hash": imported.hash], as: FileReply.self)
+            let dest = pid.appendingPathComponent(package.name)
+            try Data(base64Encoded: package.base64)!.write(to: dest)
+            let repeated = try await ws.link.call("importPlugin", ["path": dest.path], as: PluginImport.self)
+            try check(repeated.hash == imported.hash && repeated.existing, "插件包往返后指纹改变")
             try await ws.sync()
             ws.go(.plugins)
             try await capture("plugins")

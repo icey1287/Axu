@@ -13,8 +13,9 @@ import {
   renameSync,
   writeFileSync,
   rmSync,
+  watch,
 } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, basename, join, resolve, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
@@ -25,12 +26,13 @@ import { readJSON } from './web-json.js'
 import { runIsolated } from './sandbox.js'
 import { complete } from './model.js'
 import { stamp } from './context.js'
+import { pluginFiles, unpackPlugin, packagePlugin, validSlug as slugRE } from './plugin-pack.js'
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)))
 const bundled = join(repo, 'plugins')
-const slugRE = /^[a-z][a-z0-9-]{1,47}$/
+const newSlug = () => 'ext-' + randomBytes(4).toString('hex')
 const reserved = new Set(
-  '记下 记录 笔记 记住 偏好 计划 回顾 文档 新对话 对话 新建 切换 继续 空间 找 任务 订阅 暂停 恢复 确认 取消 codex agy antigravity 帮助 help 插件 开发插件 更新插件 启用 停用 试用 回退 搜索 读取 关注 记忆 定时'.split(
+  '记下 记录 笔记 记住 偏好 计划 回顾 文档 新对话 对话 新建 切换 继续 空间 找 任务 订阅 暂停 恢复 确认 取消 codex agy antigravity 帮助 help 插件 开发插件 更新插件 修改插件 启用 停用 试用 回退 搜索 读取 关注 记忆 定时'.split(
     ' ',
   ),
 )
@@ -86,22 +88,23 @@ export const permissionNames = {
   model: '请求对话模型',
 }
 
-function readSmall(path, max) {
+function readSmall(path, max, encoding = 'utf8') {
   need(lstatSync(path).isFile(), '仅支持普通文件')
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
-    need(fstatSync(fd).size <= max, '插件文件过大')
-    return readFileSync(fd, 'utf8')
+    const stat = fstatSync(fd)
+    need(stat.isFile() && stat.size <= max, '插件文件过大或不是普通文件')
+    return readFileSync(fd, encoding)
   } finally {
     closeSync(fd)
   }
 }
 export function readCandidate(path, slug) {
   need(slugRE.test(slug) && lstatSync(path).isDirectory(), '无效插件目录')
-  const code = readSmall(join(path, 'index.js'), 96000)
+  const code = readSmall(join(path, 'index.js'), pluginFiles['index.js'])
   let raw
   try {
-    raw = JSON.parse(readSmall(join(path, 'axu.json'), 16000))
+    raw = JSON.parse(readSmall(join(path, 'axu.json'), pluginFiles['axu.json']))
   } catch {
     throw new UserError('缺少有效的 axu.json')
   }
@@ -206,6 +209,72 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
         const item = source(slug)
         if (item.manifest.permissions.every((p) => p === 'state')) install(item)
       }
+  }
+  // A directory drop is a candidate, never a grant. We reuse the same
+  // schema, content fingerprint and isolated tests as Desktop builds.
+  function importPackage(path) {
+    need(isAbsolute(path), '请从本机选择文件夹或 ZIP 插件包')
+    const temp = mkdtempSync(join(root, '.import-'))
+    try {
+      let proposed = basename(path)
+      if (lstatSync(path).isDirectory()) {
+        for (const [name, max] of Object.entries(pluginFiles)) {
+          const bytes = readSmall(join(path, name), max, null)
+          writeFileSync(join(temp, name), bytes, { flag: 'wx', mode: 0o600 })
+        }
+      } else {
+        const { folder, files } = unpackPlugin(readSmall(path, 160000, null))
+        proposed = folder || proposed.replace(/\.zip$/i, '')
+        for (const [name, bytes] of Object.entries(files))
+          writeFileSync(join(temp, name), bytes, { flag: 'wx', mode: 0o600 })
+      }
+      // Importing the same tool twice should take you back to the review
+      // view. Different packages never replace an existing folder or state.
+      const candidate = readCandidate(temp, 'import')
+      const same = list().find(
+        (item) =>
+          item.hash &&
+          item.manifest.command === candidate.manifest.command &&
+          readCandidate(temp, item.slug).hash === item.hash,
+      )
+      if (same) return { slug: same.slug, hash: same.hash, existing: true }
+      const slug =
+        slugRE.test(proposed) &&
+        !builtins.has(proposed) &&
+        !existsSync(pathFor(proposed)) &&
+        !active(proposed)
+          ? proposed
+          : newSlug()
+      const item = readCandidate(temp, slug)
+      const destination = pathFor(slug)
+      need(!existsSync(destination) && !active(slug), '同名插件已存在，请重新导入')
+      renameSync(temp, destination)
+      return { slug, hash: item.hash, existing: false }
+    } catch (e) {
+      throw new UserError(safeError(e, '请选择含 axu.json 和 index.js 的插件文件夹或有效的插件 ZIP。'))
+    } finally {
+      rmSync(temp, { recursive: true, force: true })
+    }
+  }
+  function exportPackage(hash) {
+    const item = byHash(hash)
+    return { name: item.slug + '.zip', bytes: packagePlugin(item) }
+  }
+  function observe(onChange) {
+    if (!onChange) return
+    try {
+      const listener = watch(root, { recursive: true, persistent: false }, (event, name) => {
+        if (
+          !name ||
+          (!name.startsWith('.') && (!name.includes('/') || /\/(?:axu\.json|index\.js)$/.test(name)))
+        )
+          onChange()
+      })
+      listener.on('error', () => listener.close())
+      return () => listener.close()
+    } catch {
+      // Finder refresh and manual rescans remain available without FSEvents.
+    }
   }
   const queues = new Map()
   async function execute(item, s, text, { preview = false, signal } = {}) {
@@ -399,40 +468,28 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
       for (const [index, file] of ['axu.json', 'index.js'].entries())
         writeFileSync(join(tmp, file), blocks[index][2], { mode: 0o600, flag: 'wx' })
       const candidate = readCandidate(tmp, slug)
-      await test(candidate)
+      const count = await test(candidate)
       need(
         lstatSync(folder).isDirectory() && fingerprint(slug) === expected,
         '插件文件已在别处发生变化，未覆盖。',
       )
       for (const name of ['axu.json', 'index.js']) renameSync(join(tmp, name), join(folder, name))
-      return checkBuild(slug)
+      return buildResult(candidate, count)
     } finally {
       rmSync(tmp, { recursive: true, force: true })
     }
   }
-  async function checkBuild(slug) {
-    try {
-      const item = source(slug)
-      const count = await test(item)
-      return (
-        '「' +
-        item.manifest.name +
-        '」已通过 ' +
-        count +
-        ' 个试跑检查，尚未启用。\n权限：' +
-        describe(item.manifest) +
-        '\n查看 /插件，确认后发送 /启用 ' +
-        item.hash.slice(0, 12)
-      )
-    } catch (e) {
-      return (
-        '插件尚未通过检查。' +
-        safeError(e, '没有找到完整的文件。') +
-        ' 发 /更新插件 ' +
-        slug +
-        ' 加修改要求，继续同一桌面对话。'
-      )
-    }
+  function buildResult(item, count) {
+    return (
+      '「' +
+      item.manifest.name +
+      '」已通过 ' +
+      count +
+      ' 个试跑检查，尚未启用。\n权限：' +
+      describe(item.manifest) +
+      '\n查看 /插件，确认后发送 /启用 ' +
+      item.hash.slice(0, 12)
+    )
   }
   function describe(m) {
     return (
@@ -454,10 +511,12 @@ export function createPlugins({ db, config: c, read = readPublic, json = readJSO
     brief,
     stage,
     fingerprint,
-    checkBuild,
+    importPackage,
+    exportPackage,
+    observe,
     test,
     describe,
-    slug: () => 'ext-' + randomBytes(4).toString('hex'),
+    slug: newSlug,
     preview: (hash, text) => execute(byHash(hash), { name: '试运行' }, text, { preview: true }),
   }
 }

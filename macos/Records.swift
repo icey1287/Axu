@@ -148,6 +148,10 @@ struct ExtensionInfo: Decodable, Identifiable {
         return enabled ? "已启用" : "已停用"
     }
 }
+struct PluginImport: Decodable {
+    let slug, hash: String
+    let existing: Bool
+}
 struct PluginCode: Decodable {
     let manifest: Manifest
     let code, hash: String

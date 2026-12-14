@@ -21,7 +21,9 @@ export function createRuntime(config, dependencies = {}) {
   const harness = createHarness({ ...options, jobs, watches, routines, browse, plugins })
   wx = createWeixin({ ...options, submit: harness.submit })
   let stopped = false
+  let stopObserving
   function start() {
+    stopObserving = plugins.observe(dependencies.changed)
     wx.start()
     jobs.start()
     watches.start()
@@ -30,6 +32,7 @@ export function createRuntime(config, dependencies = {}) {
   async function close() {
     if (stopped) return
     stopped = true
+    stopObserving?.()
     wx.close()
     harness.close()
     jobs.close()

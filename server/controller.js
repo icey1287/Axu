@@ -51,12 +51,10 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
       .all(jobQuery + 'ORDER BY j.id DESC LIMIT 100')
       .map(({ marker, cursor, via, ...job }) => ({ ...job, wx: via?.startsWith('wx:') || false }))
     const history = db.history(s, limit + 1)
-    const manifest = plugins
-      .list()
-      .map((p) => ({
-        ...p,
-        permissionLabels: p.manifest?.permissions.map((key) => permissionNames[key]) || [],
-      }))
+    const manifest = plugins.list().map((p) => ({
+      ...p,
+      permissionLabels: p.manifest?.permissions.map((key) => permissionNames[key]) || [],
+    }))
     return {
       space: s,
       spaces: db.spaces(),
@@ -312,6 +310,14 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
         if (p.action === 'delete') handle.remove(p.id)
         else handle.toggle(p.id, p.action === 'resume')
         return yes
+      },
+    ],
+    importPlugin: [z.object({ path: text.max(4096) }), ({ path }) => plugins.importPackage(path)],
+    exportPlugin: [
+      z.object({ hash: text }),
+      ({ hash }) => {
+        const result = plugins.exportPackage(hash)
+        return file(result.bytes, result.name)
       },
     ],
     pluginSource: [

@@ -45,11 +45,22 @@ export function parseInput(text) {
   return {}
 }
 
-function route(db, id, thread, text, via) {
+function route(db, id, thread, text, via, allowCommands) {
   const wx = via.startsWith('wx:')
   const focus = wx ? 'focus.wx' : 'focus.mac'
-  let s = db.space(id || db.pref(focus) || 1)
+  // Share a conversation when first opened on Weixin, then hold its
+  // position independently of the Mac's most recently selected thread.
+  const channelKey = (space) => 'thread.' + via + '.' + space.id
+  function channel(space) {
+    if (!wx) return space
+    const saved = db.pref(channelKey(space))
+    if (saved) return db.thread(space, saved)
+    db.pref(channelKey(space), space.thread)
+    return space
+  }
+  let s = channel(db.space(id || db.pref(focus) || 1))
   if (thread) s = db.thread(s, thread)
+  if (!allowCommands) return { s, text }
   const tagged = text.match(/^#([^\s#]+)(?:\s+([\s\S]+))?$/)
   const change = text.match(/^(?:\/切换\s+|切换到|切到)\s*#?(\S+)$/)
   const create = text.match(/^(?:\/新建\s+|新建工作区\s*)#?(\S+)(?:\s+(旅行|开发|日常))?$/)
@@ -60,6 +71,7 @@ function route(db, id, thread, text, via) {
         db.spaces().find((item) => item.name === (tagged || change)[1]),
         '没找到这个工作区。用 /空间 查看或 /新建 名字 创建。',
       )
+    s = channel(s)
     if (tagged?.[2]) return { s, text: tagged[2].trim(), once: true }
     db.pref(focus, s.id)
     return {
@@ -68,11 +80,14 @@ function route(db, id, thread, text, via) {
     }
   }
   if (text === '/新对话') {
-    s = db.newThread(s)
+    s = db.newThread(s, { focus: !wx })
+    if (wx) db.pref(channelKey(s), s.thread)
     return { s, answer: '已开启对话 ' + s.thread + '。保留工作区记忆，旧对话可用 /对话 找回。' }
   }
   if (/^\/继续\s+\d+$/.test(text)) {
-    s = db.activate(s, Number(text.split(/\s+/)[1]))
+    const number = Number(text.split(/\s+/)[1])
+    s = wx ? db.thread(s, number) : db.activate(s, number)
+    if (wx) db.pref(channelKey(s), s.thread)
     return { s, answer: '已回到「' + s.name + '」的对话 ' + s.thread + '。' }
   }
   return { s, text }
@@ -95,7 +110,7 @@ export function createHarness({
     text = text.trim()
     need(text || image, '请先输入内容')
     need(text.length <= 12000, '消息太长，请分段发送')
-    const target = route(db, space, thread, text, via)
+    const target = route(db, space, thread, text, via, mode === 'auto')
     const { s } = target
     if (target.answer && !image)
       return { space: s.id, thread: s.thread, ...local(target.answer), control: true }
@@ -123,7 +138,7 @@ export function createHarness({
   }
   async function turn({ s, text, image, via, mode, at, range, signal }) {
     let photo, source
-    const parsed = parseInput(text)
+    const parsed = mode === 'auto' ? parseInput(text) : {}
     const save = (kind, body) => {
       const memory = db.remember(s, body, kind, photo, { at, source })
       return local(
@@ -175,6 +190,10 @@ export function createHarness({
             body = text
           } else op = await router(config, text, signal)
           signal.throwIfAborted()
+          if (op === 'plugin' && (!plugins || !/(?:插件|功能|阿序)/.test(text))) op = 'chat'
+          if (op === 'plugin') {
+            result = await pluginAction({ text, plugins, jobs, s, via, signal, mode: 'plugin' })
+          }
           if (op === 'moment' && s.type === 'travel' && noQuestion) result = save('moment', text)
           if (op === 'moment') op = 'chat'
           body ??= text
@@ -200,7 +219,7 @@ export function createHarness({
               result = local(
                 db
                   .all('SELECT id,title FROM threads WHERE space=? ORDER BY at DESC LIMIT 15', s.id)
-                  .map((t) => t.id + ' · ' + (t.title || '新对话'))
+                  .map((t) => (t.id === s.thread ? '当前 → ' : '') + t.id + ' · ' + (t.title || '新对话'))
                   .join('\n') + '\n/继续 编号',
               )
               break

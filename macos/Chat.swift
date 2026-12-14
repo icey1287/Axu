@@ -107,7 +107,9 @@ struct Composer: View {
     }
     var commands: [(String, String)] {
         let text = ws.draft.text
-        guard text.hasPrefix("/"), !text.contains(where: { $0.isWhitespace }) else { return [] }
+        guard ws.draft.mode == .auto, text.hasPrefix("/"), !text.contains(where: { $0.isWhitespace }) else {
+            return []
+        }
         let all =
             state.enabled.compactMap { $0.installed }.map { ("/" + $0.command, $0.name) } + [
                 ("/开发插件", "委托 Codex"), ("/记下", "保存亲历"), ("/找", "检索记忆"), ("/回顾", "回忆册"), ("/计划", "留下打算"),
@@ -419,6 +421,15 @@ struct JobActions: View {
             if job.status == "running" { Quiet("停止跟踪") { ws.job(job, "detach") } }
             if let slug = job.plugin, job.status == "done" {
                 Push("审阅插件", icon: "puzzlepiece.extension", small: true) { ws.present(.plugin(slug)) }
+            }
+            if let slug = job.plugin, job.status == "failed" || job.status == "interrupted" {
+                Push("继续修改", icon: "square.and.pencil", small: true) {
+                    let current = ws.snapshot?.plugins.contains(where: { $0.slug == slug }) == true
+                    ws.present(
+                        .build(
+                            current ? slug : nil,
+                            "上次的要求是「" + String(job.prompt.prefix(250)) + "」。请修复并返回完整版本。" + (job.result ?? "")))
+                }
             }
             Pill(job.statusLabel, job.status == "failed" ? .clay : job.active ? .burnt : .leaf)
         }
