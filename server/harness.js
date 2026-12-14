@@ -1,3 +1,4 @@
+import { observe, memoryRequest } from './learning.js'
 import { computerActions } from './computer-actions.js'
 import { createAssistant } from './assistant-tools.js'
 import { classify } from './decision.js'
@@ -11,6 +12,7 @@ const guide = [
   '直接告诉我想做什么。比如——',
   '「新建一个旅行工作区，叫海边两日」「切到旅行手记」',
   '「记下，候船厅有架钢琴」「记住我喜欢巴赫」「帮我找找候船厅的记录」',
+  '「你从聊天里记住了什么？」「忘掉关于红茶的记忆」「暂停主动记忆」',
   '「这条记在日常，今天练琴 35 分钟 夜曲」「这周练了多久？」',
   '「另开一个话题」「接着聊海边」「单独问一下，……」「恢复工作区记忆」',
   '「写一份海边两日攻略」「把这次旅行整理成一本回忆册」',
@@ -222,7 +224,7 @@ export function createHarness({
     signal,
   }) {
     const question = takeQuestion(db, s, via)
-    let photo, source, assistant
+    let photo, source, assistant, learning
     const control = mode === 'auto' ? contextWords(text) : null
     const level =
       mode === 'auto' && (control?.op === '单问' || /^\/单问(?:\s|$)/.test(text))
@@ -232,6 +234,7 @@ export function createHarness({
     const parsed = control || (mode === 'auto' && !literal ? naturalAction(text) || parseInput(text) : {})
     const save = (kind, body) => {
       const memory = db.remember(s, body, kind, photo, { at, source })
+      if (kind === 'moment' && level === 'space') db.infer(s, memory)
       return local(
         kind === 'profile'
           ? '已记为个人偏好，所有工作区都能用。'
@@ -268,7 +271,8 @@ export function createHarness({
         const args = { db, s, text, before: source, config, signal, model, range, level, onText }
         assistant = createAssistant({ ...args, via, browse, plugins, jobs, launch, actions })
         if (level !== 'single') args.assistant = assistant
-        if (!control && !literal && mode === 'auto') result = await assistant.answer(question)
+        if (!control && !literal && mode === 'auto')
+          result = memoryRequest({ ...args, question }) || (await assistant.answer(question))
         if (!result && !control && !literal && mode === 'auto')
           result = taskReply({ db, s, via, jobs, text, question })
         if (!control && !literal && !result)
@@ -338,7 +342,8 @@ export function createHarness({
               break
             }
             case 'chat':
-              result = await converse(args)
+              if (mode === 'auto') learning = observe(args)
+              result = await converse({ ...args, learning })
               break
             case '帮助':
             case 'help':
@@ -513,6 +518,7 @@ export function createHarness({
       } finally {
         assistant?.close()
       }
+    if (learning) learning.finish(result)
     // Natural-language commands (including plugin invocations) are local too.
     // Do not send their raw arguments to the conversation model on the next turn.
     if (result.meta?.local || result.meta?.error || result.meta?.job || result.meta?.memory)

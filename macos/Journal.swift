@@ -11,6 +11,7 @@ struct NoteForm: View {
     @State private var image: Data?
     @State private var space: Int
     @State private var saving = false
+    @State private var detail: MemoryDetail?
     init(state: Snapshot, memory: Memory?, category: Category, trip: Bool) {
         self.state = state
         self.memory = memory
@@ -24,9 +25,26 @@ struct NoteForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             Picker("类型", selection: $kind) {
-                ForEach(Category.allCases) { k in Text(k.label).tag(k) }
+                ForEach(Category.allCases.filter { $0 != .learned || memory?.category == .learned }) { k in
+                    Text(k.label).tag(k)
+                }
             }.labelsHidden().pickerStyle(.segmented)
             Text(kind.hint).captioned()
+            if let memory, memory.category == .learned {
+                DisclosureGroup(
+                    "来自" + memory.sourceName + (detail?.category == "inference" ? " · 根据多次记录推测" : " · 查看原话")
+                ) {
+                    if let rows = detail?.evidence {
+                        ForEach(rows) { item in
+                            Text(item.at.date.label("M月d日") + "　" + item.body).captioned().lineLimit(2)
+                        }
+                    } else {
+                        Text(detail?.sourceText ?? "正在读取原话…").captioned().lineLimit(5).textSelection(.enabled)
+                    }
+                }.font(.system(size: 13)).tint(Color.burnt).task(id: memory.id) {
+                    detail = try? await ws.link.call("readMemory", ["id": memory.id], as: MemoryDetail.self)
+                }
+            }
             MultiInput(text: $bodyText, hint: kind == .moment ? "候船厅有架钢琴，琴凳有点矮…" : "写点什么…")
             if let thumb = memory?.photo {
                 LocalPhoto(id: thumb).frame(maxHeight: 85).clipShape(RoundedRectangle(cornerRadius: 9))
@@ -54,7 +72,11 @@ struct NoteForm: View {
             HStack {
                 if let m = memory {
                     Quiet("删除", "trash", tint: .clay) {
-                        ws.confirm("删除这条记忆？", "原始记录、图片和对应输入会被移除。旧回复、已生成的作品和已导出的文件可能仍包含相关文字。") { ws.forget(m.id) }
+                        ws.confirm(
+                            "删除这条记忆？",
+                            m.category == .learned
+                                ? "阿序将不再引用这条记忆，保留原聊天和亲历记录。" : "原始记录、图片和对应输入会被移除。旧回复、已生成的作品和已导出的文件可能仍包含相关文字。"
+                        ) { ws.forget(m.id) }
                     }
                 }
                 FormButtons(

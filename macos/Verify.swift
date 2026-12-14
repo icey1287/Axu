@@ -72,6 +72,17 @@
             try check(msg.body == "收到，来弹一首曲子", "无密钥后台聊天失败")
             try await ws.sync()
             try check(ws.snapshot?.jobs.isEmpty == true, "主对话触发了桌面任务")
+            try await say("我平时不吃香菜。")
+            guard let learned = ws.snapshot?.memories.first(where: { $0.category == .learned }) else {
+                throw AxuError("没能从普通对话记下偏好")
+            }
+            ws.go(.memory)
+            try await capture("learned")
+            ws.present(.memory(learned, .learned, false))
+            try await capture("learned-edit")
+            ws.present(nil)
+            try await ws.link.act("memory", ["id": learned.id, "delete": true])
+            ws.go(.chat)
             try await ws.link.act("clearModels")
             try await ws.sync()
             try await capture("home")

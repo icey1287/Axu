@@ -1,6 +1,8 @@
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { signalsForEdit, signals, topics, activityOf } from './memory-signals.js'
+import { rankLearned } from './recall.js'
 import { need } from './errors.js'
 
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' })
@@ -170,21 +172,151 @@ export function openStore(home, changed = () => {}) {
       return memory
     })
   }
+  const learning = (s, enabled) => pref('learn.' + s.id, enabled) !== false
+  // A correction must also retire turns in which the old fact was quoted.
+  // Preserve the transcript for the human. Do not replay it to the next model.
+  function retire(space, id) {
+    run(
+      "UPDATE messages SET meta=json_set(meta,'$.retired',1) WHERE space=? AND (EXISTS (SELECT 1 FROM json_each(meta,'$.learned') WHERE value=?) OR EXISTS (SELECT 1 FROM json_each(meta,'$.context') WHERE value=?))",
+      space,
+      id,
+      id,
+    )
+  }
+  function learn(s, source, facts) {
+    if (!facts.length || !learning(s)) return []
+    const line = get(
+      "SELECT at,body,meta FROM messages WHERE id=? AND role='user' AND space=? AND thread=?",
+      source,
+      s.id,
+      s.thread,
+    )
+    if (!line || JSON.parse(line.meta).level !== 'space') return []
+    return atomic(() => {
+      const ids = []
+      for (const fact of new Map(facts.map((x) => [x.slot, x])).values()) {
+        if (!line.body.includes(fact.body)) continue
+        const old = get(
+          'SELECT m.* FROM learned l JOIN memories m ON m.id=l.memory WHERE l.space=? AND l.slot=?',
+          s.id,
+          fact.slot,
+        )
+        if (old && old.source > source) continue
+        if (get("SELECT id FROM memories WHERE kind='profile' AND body=?", fact.body)) continue
+        const id = old?.id ?? remember(s, fact.body, 'learned', null, { at: line.at, source })
+        if (old) {
+          if (old.body !== fact.body) retire(s.id, id)
+          run('DELETE FROM observations WHERE inference=?', id)
+          run('UPDATE memories SET body=?,at=?,source=? WHERE id=?', fact.body, line.at, source, id)
+          index(id, fact.body)
+        }
+        run(
+          'INSERT OR REPLACE INTO learned(memory,space,slot,category,topics) VALUES(?,?,?,?,?)',
+          id,
+          s.id,
+          fact.slot,
+          fact.category,
+          JSON.stringify(fact.topics),
+        )
+        ids.push(id)
+      }
+      if (ids.length)
+        run(
+          "UPDATE messages SET meta=json_set(meta,'$.learned',json(?)) WHERE id=?",
+          JSON.stringify(ids),
+          source,
+        )
+      return ids
+    })
+  }
+  function infer(s, id) {
+    const moment = get("SELECT * FROM memories WHERE id=? AND kind='moment' AND space=?", id, s.id)
+    if (!moment || !learning(s)) return
+    const activity = activityOf(moment.body)
+    if (!activity) return
+    atomic(() => {
+      run('INSERT INTO observations(moment,space,activity) VALUES(?,?,?)', id, s.id, activity)
+      const days = get(
+        "SELECT count(DISTINCT date(m.at/1000,'unixepoch','localtime')) AS n FROM observations o JOIN memories m ON m.id=o.moment WHERE o.space=? AND o.activity=? AND m.at BETWEEN ? AND ?",
+        s.id,
+        activity,
+        moment.at - 35 * 86400000,
+        moment.at,
+      ).n
+      if (days < 3) return
+      const slot = 'routine:' + activity
+      const existing = get('SELECT memory,category FROM learned WHERE space=? AND slot=?', s.id, slot)
+      if (existing && existing.category !== 'inference') return
+      const memory =
+        existing?.memory ??
+        remember(s, '有几天都提到了「' + activity + '」，可能是个习惯。', 'learned', null, {
+          at: moment.at,
+          source: moment.source,
+        })
+      if (!existing)
+        run(
+          'INSERT INTO learned VALUES(?,?,?,?,?)',
+          memory,
+          s.id,
+          slot,
+          'inference',
+          JSON.stringify(topics(activity)),
+        )
+      else run('UPDATE memories SET at=?,source=? WHERE id=?', moment.at, moment.source, memory)
+      run('UPDATE observations SET inference=? WHERE space=? AND activity=?', memory, s.id, activity)
+    })
+  }
+  function detach(id) {
+    const related = get('SELECT inference FROM observations WHERE moment=?', id)?.inference
+    if (related) forget(related)
+    run('DELETE FROM observations WHERE moment=? OR inference=?', id, id)
+  }
   function editMemory(id, patch) {
     const old = need(get('SELECT * FROM memories WHERE id=?', id), '记忆不存在', 404)
     const { body, at, kind } = { ...old, ...patch }
     need(body.trim(), '请填写内容')
+    need(kind !== 'learned' || old.kind === 'learned', '自动记忆只能从对话中生成')
     atomic(() => {
+      detach(id)
+      if (old.kind === 'learned') {
+        retire(old.space, id)
+        const current = get('SELECT * FROM learned WHERE memory=?', id)
+        if (kind === 'learned') {
+          const entry = signalsForEdit(body.trim(), current)
+          need(
+            !get(
+              'SELECT memory FROM learned WHERE space=? AND slot=? AND memory<>?',
+              old.space,
+              entry.slot,
+              id,
+            ),
+            '已有同一主题的记忆，请直接编辑那一条。',
+          )
+          run(
+            'UPDATE learned SET slot=?,category=?,topics=? WHERE memory=?',
+            entry.slot,
+            entry.category,
+            JSON.stringify(entry.topics),
+            id,
+          )
+        } else {
+          run('DELETE FROM learned WHERE memory=?', id)
+          run('UPDATE memories SET source=NULL WHERE id=?', id)
+        }
+      }
       run('UPDATE memories SET body=?,kind=?,at=? WHERE id=?', body.trim(), kind, at, id)
       index(id, body)
-      if (old.source) run('UPDATE messages SET body=? WHERE id=?', body.trim(), old.source)
+      if (old.source && old.kind !== 'learned')
+        run('UPDATE messages SET body=? WHERE id=?', body.trim(), old.source)
     })
   }
   function forget(id) {
     const old = need(get('SELECT * FROM memories WHERE id=?', id), '记忆不存在', 404)
     atomic(() => {
+      detach(id)
       run('DELETE FROM memories WHERE id=?', id)
-      if (old.source) {
+      if (old.kind === 'learned') retire(old.space, id)
+      else if (old.source) {
         run("UPDATE messages SET body='[已删除的记录]',photo=NULL WHERE id=?", old.source)
         run(
           "UPDATE threads SET title='已删除的记录' WHERE space=? AND (SELECT min(id) FROM messages WHERE space=threads.space AND thread=threads.id)=?",
@@ -201,7 +333,7 @@ export function openStore(home, changed = () => {}) {
         )
     })
   }
-  function find(s, text, limit = 8) {
+  function find(s, text, limit = 8, includeLearned = learning(s)) {
     const query = terms(text)
       .slice(0, 32)
       .map((x) => '"' + x.replaceAll('"', '""') + '"')
@@ -209,27 +341,49 @@ export function openStore(home, changed = () => {}) {
     if (!query)
       return text.trim()
         ? all(
-            "SELECT * FROM memories WHERE (space=? OR kind='profile') AND instr(body,?)>0 ORDER BY at DESC LIMIT ?",
+            "SELECT * FROM memories WHERE (space=? OR kind='profile') AND (? OR kind!='learned') AND instr(body,?)>0 ORDER BY at DESC LIMIT ?",
             s.id,
+            Number(includeLearned),
             text.trim(),
             limit,
           )
         : []
     return all(
-      "SELECT m.* FROM words JOIN memories m ON m.id=words.rowid WHERE words MATCH ? AND (m.space=? OR m.kind='profile') ORDER BY rank,m.id DESC LIMIT ?",
+      "SELECT m.* FROM words JOIN memories m ON m.id=words.rowid WHERE words MATCH ? AND (m.space=? OR m.kind='profile') AND (? OR m.kind!='learned') ORDER BY rank,m.id DESC LIMIT ?",
       query,
       s.id,
+      Number(includeLearned),
       limit,
     )
   }
-  function recall(s, text) {
-    const hits = find(s, text)
+  function recall(s, text, similarity = new Map()) {
+    const hits = find(s, text, 8, false)
+    const selected = learning(s)
+      ? rankLearned(
+          all(
+            'SELECT m.*,l.category,l.slot,l.topics FROM learned l JOIN memories m ON m.id=l.memory WHERE l.space=? ORDER BY at DESC,id DESC',
+            s.id,
+          ),
+          text,
+          similarity,
+          terms,
+        )
+      : []
+    const related = [...similarity]
+      .filter(([, v]) => v >= 0.81)
+      .slice(0, 3)
+      .map(([id]) => get("SELECT * FROM memories WHERE id=? AND space=? AND kind<>'learned'", id, s.id))
+      .filter(Boolean)
     const recent = all(
-      "SELECT * FROM memories WHERE space=? AND kind!='profile' ORDER BY at DESC LIMIT 5",
+      "SELECT * FROM memories WHERE space=? AND kind NOT IN ('learned','profile') ORDER BY at DESC LIMIT 5",
       s.id,
     )
     const profile = all("SELECT * FROM memories WHERE kind='profile' ORDER BY at DESC LIMIT 8")
-    return [...new Map([...hits, ...profile, ...recent].map((x) => [x.id, x])).values()]
+    const slots = new Set(selected.map((m) => m.slot))
+    const now = [...selected, ...hits, ...related, ...profile, ...recent].filter(
+      (m) => m.kind !== 'profile' || !slots.has(signals(m.body).facts[0]?.slot),
+    )
+    return [...new Map(now.map((x) => [x.id, x])).values()]
   }
   function photo(buf) {
     const mime =
@@ -279,6 +433,9 @@ export function openStore(home, changed = () => {}) {
     say,
     history,
     remember,
+    learn,
+    infer,
+    learning,
     find,
     pin,
     editMemory,

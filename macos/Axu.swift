@@ -1,4 +1,5 @@
 import AppKit
+import NaturalLanguage
 import PDFKit
 import ServiceManagement
 import SwiftUI
@@ -7,6 +8,24 @@ import SwiftUI
 final class AxuDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
     static func main() {
         signal(SIGPIPE, SIG_IGN)
+        if CommandLine.arguments.dropFirst().first == "--axu-embed" {
+            // Native sentence vectors stay on the Mac, including for online chat.
+            let bytes = FileHandle.standardInput.readDataToEndOfFile()
+            guard let items = try? JSONDecoder().decode([String].self, from: bytes), items.count <= 33 else {
+                return
+            }
+            var models: [NLLanguage: NLEmbedding] = [:]
+            let rows = items.map { text -> [String: String] in
+                let lang: NLLanguage =
+                    text.range(of: "\\p{Han}", options: .regularExpression) == nil ? .english : .simplifiedChinese
+                if models[lang] == nil { models[lang] = NLEmbedding.sentenceEmbedding(for: lang) }
+                guard let model = models[lang], let vector = model.vector(for: text) else { return [:] }
+                let data = vector.map(Float.init).withUnsafeBytes { Data($0).base64EncodedString() }
+                return ["model": "\(lang.rawValue)-\(model.revision)-\(model.dimension)", "data": data]
+            }
+            if let output = try? JSONEncoder().encode(rows) { FileHandle.standardOutput.write(output) }
+            return
+        }
         if CommandLine.arguments.dropFirst().first == "--axu-pdf-text" {
             // One document on stdin. Do not launch a window, a second core or a WeChat poller.
             let input = FileHandle.standardInput.readDataToEndOfFile()

@@ -26,6 +26,10 @@ const text = z.string().trim().min(1).max(12000)
 const scope = { space: pos, thread: pos.optional() }
 const at = z.number().int().nonnegative().max(8640000000000)
 const kind = z.enum(['moment', 'profile', 'plan', 'note'])
+const memoryFields = (extra = '') =>
+  "SELECT m.*,l.category,l.category AS learnedKind,CASE WHEN l.memory IS NOT NULL THEN json_extract(msg.meta,'$.via') END AS origin " +
+  extra +
+  ' FROM memories m LEFT JOIN learned l ON l.memory=m.id LEFT JOIN messages msg ON msg.id=m.source '
 const bool = z.boolean()
 const title = text.max(80)
 const image = z.string().max(11200000).optional()
@@ -71,6 +75,7 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
     return {
       space: s,
       level: contextLevel(db, s),
+      learning: db.learning(s),
       spaces: db.spaces(),
       busy: harness.busy(),
       history: history.slice(-limit),
@@ -84,7 +89,7 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
       jobs: jobsList,
       plugins: manifest,
       memories: db.all(
-        "SELECT id,space,kind,body,photo,at FROM memories WHERE space=? OR kind='profile' ORDER BY at DESC,id DESC LIMIT 500",
+        memoryFields() + "WHERE m.space=? OR m.kind='profile' ORDER BY m.at DESC,m.id DESC LIMIT 500",
         s.id,
       ),
       docs: db.all(
@@ -118,6 +123,13 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
       z.object({ ...scope, level: z.enum(['space', 'thread', 'single']) }),
       (p) => {
         contextLevel(db, spaceOf(p), p.level)
+        return yes
+      },
+    ],
+    learning: [
+      z.object({ space: pos, enabled: bool }),
+      (p) => {
+        db.learning(spaceOf(p), p.enabled)
         return yes
       },
     ],
@@ -304,10 +316,25 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
     ],
     readMemory: [
       z.object({ id: pos }),
-      (p) => need(db.get('SELECT * FROM memories WHERE id=?', p.id), '记忆不存在'),
+      ({ id }) => {
+        const item = need(
+          db.get(
+            memoryFields(', CASE WHEN l.memory IS NOT NULL THEN msg.body END AS sourceText') +
+              ' WHERE m.id=?',
+            id,
+          ),
+          '记忆不存在',
+        )
+        if (item.category === 'inference')
+          item.evidence = db.all(
+            'SELECT m.id,m.at,m.body FROM observations o JOIN memories m ON o.moment=m.id WHERE o.inference=? ORDER BY m.at DESC LIMIT 8',
+            id,
+          )
+        return item
+      },
     ],
     memory: [
-      z.union([z.object(change), z.object({ id: pos, body: text, kind, at })]),
+      z.union([z.object(change), z.object({ id: pos, body: text, kind: kind.or(z.literal('learned')), at })]),
       (p) => {
         if (p.delete) db.forget(p.id)
         else db.editMemory(p.id, p)

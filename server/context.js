@@ -1,12 +1,28 @@
+import { semanticRecall } from './recall.js'
+import { categories } from './memory-signals.js'
 import { respond } from './text-model.js'
 import { canChat } from './model-settings.js'
 import { complete, modelError } from './model.js'
 
-export const kindName = { moment: '亲历', profile: '全局偏好', plan: '计划', note: '笔记' }
+export const kindName = {
+  learned: '聊天中记下',
+  moment: '亲历',
+  profile: '全局偏好',
+  plan: '计划',
+  note: '笔记',
+}
 export const stamp = (at) => new Date(at).toLocaleString('sv-SE', { hour12: false }).slice(0, 16)
 const lines = (entries) =>
   entries.map(
-    (m) => '[记忆 ' + m.id + ' · ' + kindName[m.kind] + ' · ' + stamp(m.at) + '] ' + m.body.slice(0, 480),
+    (m) =>
+      '[记忆 ' +
+      m.id +
+      ' · ' +
+      (categories[m.category] || kindName[m.kind]) +
+      ' · ' +
+      stamp(m.at) +
+      '] ' +
+      m.body.slice(0, 480),
   )
 const prompts = {
   chat: '你是阿序，住在 Mac 上的私人助理。自然、简洁地回应，优先中文。根据已有记录给出具体建议，信息不足时说明缺失之处。涉及回忆时标注 [记忆 12] 这样的真实编号。只有亲历记录能证明用户实际做过某事，攻略、计划、他人建议不算到访。不能看照片内容。没有实时浏览结果时，不要声称刚刚查证。有工具就根据问题主动选择，不要把记忆检索当作本机搜索。未执行的操作不能宣称已经完成。不要求用户输入命令、编号或校验码。',
@@ -41,7 +57,7 @@ function matchingDocuments(db, s, text) {
   return rows.map((d) => ({ id: d.id, line: '[作品 ' + d.id + ' · ' + d.title + '] ' + d.excerpt }))
 }
 
-export function buildContext(db, s, text, before, level = contextLevel(db, s)) {
+export function buildContext(db, s, text, before, level = contextLevel(db, s), similarity, changes = []) {
   const systemTime = '本地时间 ' + stamp(Date.now()) + '。'
   if (level === 'single')
     return {
@@ -52,11 +68,23 @@ export function buildContext(db, s, text, before, level = contextLevel(db, s)) {
   const withMemory = level === 'space'
   // Whitelist matching history so switching modes cannot re-introduce a
   // private one-off question or a response previously based on memories.
+  const inactive = new Set()
+  if (withMemory) {
+    const slots = new Set(changes.map((m) => m.slot))
+    const enabled = db.learning(s)
+    if (!enabled || slots.size) {
+      for (const row of db.all('SELECT slot,memory FROM learned WHERE space=?', s.id))
+        if (!enabled || slots.has(row.slot)) inactive.add(row.memory)
+    }
+  }
   const history = db
     .history(s, 26, before)
     .filter(
       (m) =>
         m.meta.level === level &&
+        !m.meta.retired &&
+        !m.meta.learned?.some((id) => inactive.has(id)) &&
+        !m.meta.context?.some((id) => inactive.has(id)) &&
         !m.meta.background &&
         !m.meta.local &&
         !m.meta.error &&
@@ -79,7 +107,13 @@ export function buildContext(db, s, text, before, level = contextLevel(db, s)) {
     }
   const memories = []
   let remaining = 4800
-  for (const entry of db.recall(s, text)) {
+  for (const entry of db.recall(s, text, similarity)) {
+    if (
+      entry.kind === 'learned' &&
+      (changes.some((c) => c.slot === entry.slot) ||
+        turns.some((m) => m.role === 'user' && m.content.includes(entry.body)))
+    )
+      continue
     const size = lines([entry])[0].length + 1
     if (size > remaining) continue
     memories.push(entry)
@@ -115,6 +149,7 @@ export async function converse({
   model = complete,
   onText,
   document = false,
+  learning,
   level = contextLevel(db, s),
 }) {
   const explicitWeb = assistant?.request.web
@@ -129,7 +164,15 @@ export async function converse({
         history: [],
         system: '本地时间 ' + stamp(Date.now()) + '。本次只查询用户要求的公开资料。',
       }
-    : buildContext(db, s, text, before, level)
+    : buildContext(
+        db,
+        s,
+        text,
+        before,
+        level,
+        level === 'space' ? await semanticRecall(db, s, text, c, signal) : undefined,
+        learning?.facts,
+      )
   const refs = new Map(memories.map((m) => [m.id, m]))
   const documents = new Set(initialDocuments)
   const memory =
@@ -160,12 +203,16 @@ export async function converse({
       ].join('\n'),
       document,
     })
+    if (learning?.tool && tools) tools.suggestMemory = learning.tool
     let instruction = document ? prompts.document : prompts.chat
     if (level === 'single')
       instruction = document
         ? prompts.document
         : '你是阿序，用中文简洁地回答。仅根据当前输入和常识回答。不要假装拥有记忆、已查证实时信息或已执行任何操作。'
     else if (assistant) instruction += '\n' + assistant.instructions()
+    if (level === 'space' && !explicitWeb)
+      instruction +=
+        '\n偏好、习惯和近况只在有关时自然参考，以用户现在的原话为准，推测并非事实。不要复述记忆流程，不宣称已保存。'
     const raw = await respond(model, c, instruction + '\n' + system, text, {
       tools,
       history,

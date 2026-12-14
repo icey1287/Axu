@@ -346,14 +346,12 @@ private struct Bubble: View {
     let state: Snapshot
     @State private var hover = false
     private var canKeep: Bool {
-        line.role == "user" && line.photo == nil && line.meta.local != true && line.body != "[已删除的记录]"
+        line.role == "user" && line.photo == nil && line.meta.local != true && line.meta.learned == nil
+            && line.body != "[已删除的记录]"
     }
-    private var suggestsPreference: Bool {
-        canKeep && line.meta.level == .space && line.body.count <= 90 && !line.body.contains("？")
-            && !line.body.contains("?")
-            && line.body.range(
-                of: "^我(平时|一向|一直|特别|很|更|最|通常)?(偏爱|喜欢|讨厌|不喜欢|不吃|爱吃|常喝|习惯|爱弹|对.+过敏)", options: .regularExpression)
-                != nil
+    private var learned: [Memory] {
+        guard line.meta.learned != nil else { return [] }
+        return state.memories.filter { $0.source == line.id && $0.category == .learned }
     }
     private func keep(_ category: Category) {
         var params = state.space.params
@@ -372,8 +370,12 @@ private struct Bubble: View {
         VStack(alignment: user ? .trailing : .leading, spacing: 0) {
             if user {
                 UserBalloon(text: line.body, photo: line.photo)
-                if suggestsPreference {
-                    Quiet("记为个人偏好", "heart", tint: .burnt) { keep(.profile) }.padding(.top, 5)
+                if !learned.isEmpty {
+                    ForEach(learned) { item in
+                        Quiet("记下了 · " + String(item.body.prefix(24)), "sparkles", tint: .leaf) {
+                            ws.present(.memory(item, item.category, false))
+                        }.padding(.top, 5)
+                    }
                 } else if let memory = state.memories.first(where: { $0.id == meta.memory }) {
                     Quiet("已记为" + memory.category.label, memory.category.icon, tint: .leaf) {
                         ws.present(.memory(memory, memory.category, false))

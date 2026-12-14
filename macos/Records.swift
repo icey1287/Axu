@@ -34,7 +34,7 @@ struct Metadata: Decodable {
     let error, background, local: Bool?
     let level: ContextLevel?
     let historyCount: Int?
-    let refs, context, documents: [Int]?
+    let refs, context, documents, learned: [Int]?
     let links: [Citation]?
     let actions: [String]?
     let files: [LocalReference]?
@@ -53,7 +53,7 @@ struct Reply: Decodable {
     let control, once: Bool?
 }
 enum Category: String, CaseIterable, Identifiable {
-    case moment, plan, note, profile
+    case moment, plan, note, profile, learned
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -61,6 +61,7 @@ enum Category: String, CaseIterable, Identifiable {
         case .plan: return "计划"
         case .note: return "笔记"
         case .profile: return "个人偏好"
+        case .learned: return "主动记忆"
         }
     }
     var command: String {
@@ -76,6 +77,7 @@ enum Category: String, CaseIterable, Identifiable {
         case .plan: return "map"
         case .note: return "note.text"
         case .profile: return "heart"
+        case .learned: return "sparkles"
         }
     }
     var hint: String {
@@ -84,6 +86,7 @@ enum Category: String, CaseIterable, Identifiable {
         case .plan: return "还没发生的安排，单独保留，不计入亲历。"
         case .note: return "只在这个工作区检索。"
         case .profile: return "所有工作区都能参考这条偏好。"
+        case .learned: return "仅在本工作区使用，编辑和删除都不会修改原聊天。"
         }
     }
 }
@@ -92,7 +95,24 @@ struct Memory: Decodable, Identifiable {
     let space, photo: Int?
     let kind, body: String
     let at: Double
+    var learnedKind: String? = nil
+    var origin: String? = nil
+    var source: Int? = nil
     var category: Category { Category(rawValue: kind) ?? .note }
+    var sourceName: String { origin == "wechat" ? "微信" : "Mac" }
+    var learnedName: String {
+        ["preference": "偏好", "habit": "习惯", "fact": "个人情况", "phase": "近况", "inference": "推测"][learnedKind ?? ""]
+            ?? "主动记忆"
+    }
+}
+struct MemoryDetail: Decodable {
+    struct Evidence: Decodable, Identifiable {
+        let id: Int
+        let body: String
+        let at: Double
+    }
+    let sourceText, category: String?
+    let evidence: [Evidence]?
 }
 struct Document: Decodable, Identifiable {
     let id, space: Int
@@ -252,8 +272,8 @@ enum ContextLevel: String, Decodable, Identifiable, CaseIterable {
     }
     var detail: String {
         switch self {
-        case .space: return "参考本区记忆、文档、个人偏好和这段对话的近期内容。"
-        case .thread: return "只带上本对话在这个模式下的近期问答，关闭记忆和作品检索。"
+        case .space: return "参考本区记忆、文档、共享偏好和近期对话。在记忆库可开关主动记忆。"
+        case .thread: return "只带上本对话在这个模式下的近期问答，不提炼新记忆，不检索记忆和作品。"
         case .single: return "每条单独回答，不带历史、记忆、文档和工作区名。普通文字不会自动记事。"
         }
     }
@@ -261,6 +281,7 @@ enum ContextLevel: String, Decodable, Identifiable, CaseIterable {
 struct Snapshot: Decodable {
     let space: Space
     let level: ContextLevel
+    let learning: Bool
     let spaces: [Space]
     let history: [ChatLine]
     let threads: [Topic]

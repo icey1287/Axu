@@ -66,32 +66,70 @@ struct MemoryPage: View {
             if !state.moments.isEmpty { Push("生成回忆册", icon: "sparkles") { ws.present(.recap) } }
             Push("记一笔", icon: "plus", primary: true) { ws.present(.memory(nil, .moment, false)) }
         } content: {
-            HStack {
-                Chips(choices: ["全部"] + Category.allCases.map(\.label), value: $filter)
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles").foregroundStyle(Color.burnt).font(.system(size: 17))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("主动记忆").font(.system(size: 14, weight: .medium))
+                    Text(state.learning ? "从平时的聊天里记下偏好、习惯和近况。仅在这个工作区使用。" : "已暂停。以下记录会保留，不再自动学习和引用。").captioned()
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Spacer()
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Color.hint)
-                    TextField("筛选记忆", text: $search).textFieldStyle(.plain)
-                }.padding(.horizontal, 10).frame(width: 166, height: 33).surface(.white, radius: 10)
+                Toggle(
+                    "主动记忆",
+                    isOn: Binding(
+                        get: { state.learning },
+                        set: { enabled in
+                            ws.change(
+                                "learning", ["space": state.space.id, "enabled": enabled],
+                                note: enabled ? "主动记忆已开启" : "主动记忆已暂停")
+                        })
+                ).labelsHidden().toggleStyle(.switch).tint(Color.leaf).controlSize(.small)
+            }.padding(15).surface(Color.cardTints[3], radius: 14)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    chips
+                    Spacer()
+                    searchBox
+                }
+                VStack(alignment: .leading, spacing: 9) {
+                    chips
+                    searchBox
+                }
             }
-            if rows.isEmpty {
+            if rows.isEmpty && filter > 0 && Category.allCases[filter - 1] == .learned {
+                EmptyState("从平时的一句话开始", "比如「我每周六都去骑行」。换个话题再聊周末安排时，阿序也能想起它。", art: 0) {
+                    Quiet("去聊聊", "bubble.left", tint: .burnt) { ws.go(.chat) }
+                }
+            } else if rows.isEmpty {
                 EmptyState(state.memories.isEmpty ? "记下一个值得回想的瞬间" : "没找到符合条件的记录", "保存当时的原话和照片，把计划与亲历分开。", art: 0) {
                     Push("添加记录") {
                         ws.present(.memory(nil, filter == 0 ? .moment : Category.allCases[filter - 1], false))
                     }
                 }
             } else {
-                let groups = Dictionary(grouping: rows, by: { $0.at.date.label("yyyy-MM-dd") })
-                LazyVStack(alignment: .leading, spacing: 11) {
-                    ForEach(groups.keys.sorted(by: >), id: \.self) { date in
-                        if let group = groups[date], let first = group.first {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(first.at.date.label("M月d日")).font(.system(size: 16, weight: .semibold))
-                                Text(first.at.date.label("yyyy · EEEE")).captioned()
-                            }.padding(.top, 5)
-                            ForEach(group) { m in row(m) }
-                        }
-                    }
+                memoryRows
+            }
+        }
+    }
+    private var chips: some View {
+        Chips(choices: ["全部"] + Category.allCases.map(\.label), value: $filter)
+    }
+    private var searchBox: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Color.hint)
+            TextField("筛选记忆", text: $search).textFieldStyle(.plain)
+        }.padding(.horizontal, 10).frame(width: 166, height: 33).surface(.white, radius: 10)
+    }
+    private var memoryRows: some View {
+        let groups = Dictionary(grouping: rows, by: { $0.at.date.label("yyyy-MM-dd") })
+        return LazyVStack(alignment: .leading, spacing: 11) {
+            ForEach(groups.keys.sorted(by: >), id: \.self) { date in
+                if let group = groups[date], let first = group.first {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(first.at.date.label("M月d日")).font(.system(size: 16, weight: .semibold))
+                        Text(first.at.date.label("yyyy · EEEE")).captioned()
+                    }.padding(.top, 5)
+                    ForEach(group) { m in row(m) }
                 }
             }
         }
@@ -107,7 +145,10 @@ struct MemoryPage: View {
                     ws.present(.memory(m, m.category, false))
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label(m.category.label, systemImage: m.category.icon).font(
+                        Label(
+                            m.category == .learned ? m.learnedName + " · " + m.sourceName : m.category.label,
+                            systemImage: m.category.icon
+                        ).font(
                             .system(size: 12, weight: .medium)
                         ).foregroundStyle(tone)
                         Text(m.body).font(.system(size: 14)).lineSpacing(5).lineLimit(5).multilineTextAlignment(
