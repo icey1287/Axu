@@ -301,7 +301,7 @@ export function createWeixin({ db, config, submit, api = request, photo = readIm
             signal: token,
           })
           const space = db.space(answer.space)
-          const links = answer.meta.links
+          const links = (answer.meta.searchOnly ? [] : answer.meta.links)
             ?.filter((link) => !answer.body.includes(link.url))
             .slice(0, 3)
             .map((l) => l.title.slice(0, 40) + ' ' + l.url)

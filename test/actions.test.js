@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { UserError } from '../server/errors.js'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -161,7 +162,10 @@ test('模型文本不触发操作或重试，只有实际工具结果能产生�
   assert.equal(db.get('SELECT count(*) n FROM goals').n, 0)
 })
 test('工具声明不取决于表达顺序或主题，单条隐私和工具设置仍然生效', async (t) => {
-  const { say, state, db } = app(t, async ({ tools }) => '收到')
+  const { say, state, db } = app(t, async ({ tools, text }) => {
+    if (text === '请联网查一种材料') await tools.readWeb.execute({ url: 'https://example.org/' })
+    return '收到'
+  })
   for (const q of [
     '我在比较几种办法',
     '能不能找一份清单给我',
@@ -393,4 +397,54 @@ test('可见应用、桌面进度和待派工由系统核实，工具没有批�
   assert.match(seen.at(-1).error, /参数/)
   assert.equal(db.get('SELECT count(*) n FROM jobs').n, 2)
   assert.deepEqual(state.sent, [])
+})
+
+test('Chrome 查询不能只返回打开应用的回执', async (t) => {
+  const { userHome, say, state } = app(t, async ({ tools, state }) => {
+    if (state.requests.length === 1 && tools.openApp) {
+      await use(tools, 'openApp', { name: 'Google Chrome' })
+      return '已打开浏览器'
+    }
+    const page = await use(tools, 'browsePage', { url: 'https://arena.ai/' })
+    return page.text
+  })
+  mkdirSync(join(userHome, 'Applications', 'Google Chrome.app'), { recursive: true })
+  const reply = await say('你拿我电脑上的谷歌浏览器看看，arena.ai 应该是能访问的')
+  assert.equal(state.visited.length, 1, reply.body)
+  assert.match(reply.body, /盐度计/)
+})
+
+test('单独启动 Chrome 保留回执，要求查询却只启动时明确报告未完成', async (t) => {
+  const { userHome, say, state } = app(t, async ({ tools }) => {
+    await use(tools, 'openApp', { name: 'Google Chrome' })
+    return '已打开浏览器'
+  })
+  mkdirSync(join(userHome, 'Applications', 'Google Chrome.app'), { recursive: true })
+  const launch = await say('帮我打开 Google Chrome')
+  assert.match(launch.body, /已.*打开.*Google Chrome/)
+  assert.equal(state.visited.length, 0)
+  const lookup = await say('用 Chrome 查一下官网')
+  assert.equal(lookup.meta.error, true, lookup.body)
+  assert.match(lookup.body, /没有完成浏览器查询/)
+})
+
+test('网页拒绝独立浏览器时保留域名与状态码，只提议桌面查阅', async (t) => {
+  const { say, state, db } = app(
+    t,
+    async ({ tools }) => {
+      await tools.browsePage.execute({ url: 'https://arena.ai/leaderboard?key=secret' })
+      return '已成功'
+    },
+    {
+      read: async () => {
+        throw new UserError('网页返回 HTTP 403')
+      },
+    },
+  )
+  const answer = await say('用浏览器查一下 arena.ai 排行榜')
+  assert.match(answer.body, /HTTP 403/)
+  assert.match(answer.meta.steps[0].label, /arena.ai · HTTP 403/)
+  assert.doesNotMatch(JSON.stringify(answer.meta.steps), /secret/)
+  assert.equal(db.get('SELECT status FROM jobs WHERE id=?', answer.meta.job).status, 'pending')
+  assert.equal(state.sent.length, 0)
 })

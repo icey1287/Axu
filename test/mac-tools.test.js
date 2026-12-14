@@ -260,7 +260,10 @@ test('带空格的文件、连续阅读、目录换绑和同名旧结果', async
   assert.match((await wx('读一下第一份')).body, /second/)
 })
 test('不会把产品咨询当成本机应用或电脑配置问题', async (t) => {
-  const { wx, launches } = setup(t, async () => '分析相关资料')
+  const { wx, launches } = setup(t, async (_c, _sys, text, { tools }) => {
+    if (text.includes('联网')) await tools.readWeb.execute({ url: 'https://example.org/' })
+    return '分析相关资料'
+  })
   assert.equal((await wx('有哪些软件能帮我制作音乐？')).body, '分析相关资料')
   assert.equal((await wx('可以联网查一下 Mac 最近有什么更新？')).body, '分析相关资料')
   assert.match((await wx('我的电脑装了什么？')).body, /Notes/)

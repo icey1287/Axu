@@ -8,6 +8,21 @@ const trim = (text) => phrase(text).replace(/^(?:请你|请|帮我|麻烦你|给
 export function compound(text) {
   return /[，,；;。！？!?\n]\s*\S/.test(text.trim())
 }
+// An explicit request for a browser lookup needs fresh evidence. Keep
+// explanations, refusals and interactive desktop commands on their own paths.
+export function browserLookup(text) {
+  const value = trim(text)
+  if (/不要|别用|不用|无需|不必|怎么|如何|为什么|能否|教程|步骤|搜索框/.test(value)) return false
+  if (/^(?:你)?是否/.test(value)) return false
+  const command = value.replace(
+    /^(?:你|请|帮我|再|重新|直接|现在|试试|就|去|自己|还是|麻烦你|给我|先|来|\s)*/,
+    '',
+  )
+  const browser = command.match(
+    /^(?:打开|使用|操作|用|让|在|拿)\s*(?:(?:我的?电脑上|这台电脑上|本机|桌面|当前|正在用)的?\s*)?(?:(?:谷歌)?浏览器|(?:google\s*)?chrome\b)/i,
+  )
+  return !!browser && /查|搜|核实|核对|看看|看一下|检索|访问/.test(command.slice(browser[0].length))
+}
 export function workspaceWords(text) {
   const value = trim(text)
   const make = value.match(
@@ -107,7 +122,7 @@ export function naturalAction(text, now, { offline = true } = {}) {
   const browser = value.match(
     /^(?:用浏览器|打开浏览器|让浏览器|在浏览器里|让桌面浏览器)(?:帮我)?[，,：:\s]*(.+)$/,
   )
-  if (browser) return { op: 'browser', body: browser[1].trim() }
+  if (browser && (offline || !browserLookup(text))) return { op: 'browser', body: browser[1].trim() }
   const schedule = offline && scheduleCommand(value, now)
   if (schedule) return schedule
   const plan = value.match(/^(?:记下|记一下|记录|保存)(?:一个|我的|这份)?计划[，,：:\s]*(.+)$/)

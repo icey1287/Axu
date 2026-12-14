@@ -93,6 +93,13 @@ export function turnPolicy(ctx, { enabled, scope, webOff, macOff }) {
   const { text, task, material } = ctx
   const fromUser = text.replace(/https?:\/\/[^\s，。；、]+/gi, ' ')
   const prepared = new Set()
+  const matches = new Set()
+  function namedFolder(folder) {
+    if (!folder || !/^(?:~|项目)\//.test(folder) || normalize(folder) !== folder) return false
+    const start = fromUser.indexOf(folder)
+    if (start < 0) return false
+    return /^(?:$|[\s，。；」”])/.test(fromUser.slice(start + folder.length))
+  }
   let online = false,
     local = !!material
   const remember = (name, target) => prepared.add(name + '\0' + target)
@@ -124,7 +131,7 @@ export function turnPolicy(ctx, { enabled, scope, webOff, macOff }) {
       folder === '~' ||
       folder === '项目' ||
       Object.entries(folders).some(([label, dir]) => folder === '~/' + dir && literal(fromUser, label))
-    if (name === 'readFile') return sameFolder && literal(fromUser, file)
+    if (name === 'readFile') return matches.has(path) || (sameFolder && literal(fromUser, file))
     const directory = folder + '/'
     const offset = fromUser.indexOf(directory)
     const namedDirectory =
@@ -139,11 +146,14 @@ export function turnPolicy(ctx, { enabled, scope, webOff, macOff }) {
         return boundPath(name, x.path)
       case 'findFiles':
       case 'listFiles':
-        return has(name, x.folder || '~') && (!x.keyword || literal(fromUser, x.keyword))
+        return (
+          (has(name, x.folder || '~') || namedFolder(x.folder)) &&
+          (!x.keyword || literal(fromUser, x.keyword))
+        )
       case 'bash':
         return has(name, x.command)
       case 'searchLocal':
-        return has(name, x.keyword)
+        return has(name, x.keyword) || (scope.read && literal(fromUser, x.keyword))
       case 'queryPlugin':
         return literal(fromUser, x.input) || has(name, x.input)
       case 'saveDocument':
@@ -166,7 +176,10 @@ export function turnPolicy(ctx, { enabled, scope, webOff, macOff }) {
       need(enabled('mac'), macOff)
       if (terminal.has(name)) need(enabled('terminal'), '终端与文件操作已关闭。')
     }
-    if (name === 'proposeDesktop') need(!online && !local, '请先把本次查询结果告诉用户。')
+    // A browser handoff only stages the original user message for approval.
+    // Don't let a page select an executor or start a development job.
+    if (name === 'proposeDesktop' && (online || local))
+      need(input.purpose === 'browser' && !input.agent, '请先把本次查询结果告诉用户。')
     if ((task || material) && writing.has(name))
       need(
         scope.target || has(name, input.path || '') || literal(fromUser, input.path),
@@ -185,7 +198,21 @@ export function turnPolicy(ctx, { enabled, scope, webOff, macOff }) {
   return {
     plan,
     guard,
-    mark(name) {
+    mark(name, input, result) {
+      // Keep the scope of a user-directed lookup when opening its results.
+      if (
+        (name === 'findFiles' || name === 'listFiles') &&
+        namedFolder(input.folder) &&
+        literal(fromUser, input.keyword)
+      ) {
+        for (const file of result.entries)
+          if (
+            file.kind === 'file' &&
+            file.path.startsWith(input.folder + '/') &&
+            literal(basename(file.path), input.keyword)
+          )
+            matches.add(file.path)
+      }
       if (onlineTools.has(name)) online = true
       if (privateTools.has(name) || computer.has(name)) local = true
     },

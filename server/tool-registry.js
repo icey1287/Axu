@@ -2,6 +2,10 @@ import pLimit from 'p-limit'
 import { z } from 'zod'
 import { need, safeError } from './errors.js'
 
+// One budget across tools. The model gets a final response after it is spent.
+export const toolBudget = 64
+export const remainingCalls = Symbol('remainingCalls')
+
 // The SDK can dispatch a batch concurrently. Process it in proposal order so
 // a later operation sees prior writes, source boundaries and pending approvals.
 export function toolRegistry({ policy, loop, signal, progress, finished, actions, failure }) {
@@ -22,7 +26,7 @@ export function toolRegistry({ policy, loop, signal, progress, finished, actions
           try {
             abort?.throwIfAborted()
             need(!finished(), '有一项操作在等待确认。')
-            need(++calls <= 36, '请根据已有结果作答。')
+            need(++calls <= toolBudget, '请根据已有结果作答。')
             const parsed = inputSchema.safeParse(input)
             need(parsed.success, '请核对工具参数和必填项。')
             const args = parsed.data
@@ -35,7 +39,7 @@ export function toolRegistry({ policy, loop, signal, progress, finished, actions
               return execute(args, abort)
             })
             abort?.throwIfAborted()
-            if (!result?.error && !result?.pending) policy.mark(name)
+            if (!result?.error && !result?.pending) policy.mark(name, args, result)
             if (
               !result?.pending &&
               !result?.error &&
@@ -76,5 +80,6 @@ export function toolRegistry({ policy, loop, signal, progress, finished, actions
       },
     }
   }
+  Object.defineProperty(tools, remainingCalls, { get: () => Math.max(0, toolBudget - calls) })
   return { tools, add }
 }

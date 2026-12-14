@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { toolBudget, remainingCalls } from './tool-registry.js'
 import { isAgent } from './chat-agents.js'
 import { UserError, need } from './errors.js'
 
@@ -56,8 +57,9 @@ export async function assistantAgent(settings, finished) {
   const { ToolLoopAgent, stepCountIs } = await import('ai')
   return new ToolLoopAgent({
     ...settings,
-    stopWhen: [stepCountIs(12), () => !!finished?.()],
-    prepareStep: ({ stepNumber }) => (stepNumber === 11 ? { toolChoice: 'none' } : {}),
+    stopWhen: [stepCountIs(toolBudget + 1), () => !!finished?.()],
+    prepareStep: ({ stepNumber }) =>
+      stepNumber >= toolBudget || settings.tools?.[remainingCalls] === 0 ? { toolChoice: 'none' } : {},
   })
 }
 

@@ -14,7 +14,12 @@ const invalid = { title: '内部', url: 'https://127.0.0.1/' }
 async function reader(c, url, signal) {
   signal.throwIfAborted()
   if (url.includes('bing.com'))
-    return { title: '搜索', url, text: '今日营业时间请参考公告。', links: [article, other, invalid] }
+    return {
+      title: '搜索',
+      url,
+      text: '今日营业时间和展览票价请参考公告。',
+      links: [article, other, invalid],
+    }
   return { title: '当日公告', url, text: '今日开放时间为十点至十七点。', links: [other, invalid] }
 }
 function setup(t, { model, backend = 'api', preview, read = reader } = {}) {
@@ -417,3 +422,179 @@ for (const via of ['mac', 'wx:owner']) {
     )
   })
 }
+
+test('搜索摘要完全不匹配时继续尝试其他来源，微信追问可用上轮公开关键词站内搜索', async (t) => {
+  const url = 'https://search.bilibili.com/upuser?keyword=' + encodeURIComponent('蹦跶波')
+  let search, page
+  const { ask, visited } = setup(t, {
+    read: async (_, address) => {
+      const irrelevant = address.includes('bing.com')
+      const title = irrelevant ? '飞书帮助' : '蹦跶波的个人主页'
+      return { url: address, text: title, title, links: [{ title, url: 'https://example.org/user' }] }
+    },
+    model: async (_, sys, text, { tools }) => {
+      if (!search) search = await tools.webSearch.execute({ query: '蹦跶波 bilibili 粉丝' })
+      else page = await tools.browsePage.execute({ url })
+      return '请提供 space.bilibili.com 的主页链接'
+    },
+  })
+  const first = await ask('查蹦跶波 bilibili 粉丝', { via: 'wx:owner' })
+  await ask('你操作浏览器去查一下', { via: 'wx:owner' })
+  assert.match(search.text, /蹦跶波/)
+  assert.equal(first.meta.searchOnly, true)
+  assert.equal(page.error, undefined)
+  assert.equal(visited.at(-1), url)
+})
+
+test('模型能连续探索超过十二轮并从长网页继续取证，不重复下载', async (t) => {
+  let turn = 0
+  const { ask, visited } = setup(t, {
+    backend: 'dsh',
+    read: async (_, url) => ({ url, title: '资料', text: '甲'.repeat(9000) + '尾部证据', links: [] }),
+    model: async (_, sys) => {
+      if (sys.includes('尾部证据')) return '查到结尾了'
+      turn++
+      const input = { url: 'https://example.org/' + Math.min(turn, 14) }
+      if (turn > 14) input.offset = 9000
+      return JSON.stringify({ axu_tool: 'readWeb', input })
+    },
+  })
+  const answer = await ask('请逐页核对资料')
+  assert.equal(answer.body, '查到结尾了')
+  assert.equal(visited.length, 14)
+})
+
+test('换站、组合搜索条件以及使用网页里的公开编号读取接口', async (t) => {
+  const results = []
+  const { ask, visited } = setup(t, {
+    read: async (_, url) => ({ url, title: '公开结果', text: '项目编号 1234567', links: [] }),
+    model: async (_, sys, text, { tools }) => {
+      for (const url of [
+        'https://example.org/find?term=music&page=2',
+        'https://data.example.org/info?id=1234567',
+      ])
+        results.push(await tools.readWeb.execute({ url }))
+      return '已检查'
+    },
+  })
+  await ask('查一下 music')
+  assert.equal(visited.length, 2, JSON.stringify(results))
+})
+
+test('资料不足时可提议桌面浏览器接手，只传本人原话，等待确认', async (t) => {
+  const { ask, db, visited } = setup(t, {
+    model: async (_, sys, text, { tools }) => {
+      await tools.readWeb.execute({ url: 'https://example.org/' })
+      await tools.proposeDesktop.execute({ purpose: 'browser' })
+      return '等待确认'
+    },
+  })
+  const prompt = '这个表格的选项需要逐个核对，请替我处理'
+  const result = await ask(prompt)
+  assert.equal(visited.length, 1)
+  assert.ok(result.meta.job, result.body)
+  const job = db.get('SELECT * FROM jobs WHERE id=?', result.meta.job)
+  assert.equal(job.status, 'pending')
+  assert.equal(job.prompt, prompt)
+})
+
+test('微信要求重新操作浏览器时不能复述历史失败，必须取得本轮浏览器结果', async (t) => {
+  const url = 'https://search.example.org/people?keyword=' + encodeURIComponent('蓝鲸')
+  let count = 0
+  const { ask, visited } = setup(t, {
+    model: async (_, sys, text, { tools }) => {
+      if (text.includes('蓝鲸')) {
+        await tools.webSearch.execute({ query: '蓝鲸 粉丝' })
+        return '之前没有找到，可能需要登录。'
+      }
+      if (++count === 1) return '我试过了，需要登录，我不再重复。'
+      const page = await tools.browsePage.execute({ url })
+      return page.error || page.text
+    },
+    read: async (_, url) => ({ url, title: '蓝鲸', text: '蓝鲸 321粉丝', links: [article] }),
+  })
+  await ask('查蓝鲸 粉丝', { via: 'wx:owner' })
+  const answer = await ask('你直接打开浏览器去example搜索即可', { via: 'wx:owner' })
+  assert.match(answer.body, /321粉丝/)
+  assert.equal(visited.at(-1), url)
+  assert.equal(answer.meta.steps.at(-1).name, 'browsePage')
+})
+
+test('模型跳过浏览器时不能把没有执行说成网站要求登录', async (t) => {
+  const { ask } = setup(t, { model: async () => '需要登录，浏览器又失败了。' })
+  const answer = await ask('你直接打开浏览器去bilibili搜索即可', { via: 'wx:owner' })
+  assert.equal(answer.meta.error, true)
+  assert.doesNotMatch(answer.body, /需要登录/)
+})
+
+test('浏览器可跨轮追问和扩展查询词，之前读取的私人记录仍受保护', async (t) => {
+  const results = []
+  const { ask, visited } = setup(t, {
+    model: async (_, sys, text, { tools }) => {
+      if (text.includes('笔记')) {
+        await tools.searchLocal.execute({ keyword: '秘密代号' })
+        return '个人笔记里的秘密代号'
+      }
+      if (!text.includes('浏览器')) return '需要登录，请查找青色电车。'
+      for (const term of ['秘密代号', '青色电车', '蓝鲸展览'])
+        results.push(
+          await tools.browsePage.execute({ url: 'https://example.org/find?q=' + encodeURIComponent(term) }),
+        )
+      return '已查阅'
+    },
+  })
+  await ask('个人笔记里的秘密代号')
+  await ask('我说的是蓝鲸展览')
+  await ask('之前有结果吗？')
+  await ask('用浏览器重新查一下')
+  assert.ok(results[0].error)
+  assert.equal(results[1].error, undefined)
+  assert.equal(results[2].error, undefined)
+  assert.equal(visited.length, 2)
+})
+
+test('浏览器咨询和否定不触发补查，关闭网页工具时直接解释设置', async (t) => {
+  let calls = 0
+  const { ask, db, visited } = setup(t, {
+    model: async () => {
+      calls++
+      return '仅回答'
+    },
+  })
+  for (const text of ['不用浏览器去搜', '怎么用浏览器查询？', '你为什么没用浏览器搜索？'])
+    assert.equal((await ask(text)).body, '仅回答')
+  db.pref('tool.web', false)
+  assert.match((await ask('用浏览器查一下')).body, /关闭/)
+  assert.equal(calls, 3)
+  assert.equal(visited.length, 0)
+})
+
+test('可构造站点自定义筛选参数、重复参数和前端路由', async (t) => {
+  const url = 'https://example.org/api/search?type=user&tag=music&tag=live&sort=popular#/people'
+  const { ask, visited } = setup(t, {
+    model: async (_, sys, text, { tools }) => {
+      const result = await tools.browsePage.execute({ url })
+      return result.error || '已读取'
+    },
+  })
+  assert.equal((await ask('用浏览器搜索热门音乐人')).body, '已读取')
+  assert.deepEqual(visited, [url])
+})
+
+test('浏览器成功后模型限流，直接给出匹配的原文，不再调用模型', async (t) => {
+  const { ask, visited } = setup(t, {
+    read: async (_, url) => ({
+      url,
+      title: '用户',
+      text: '导航栏\n'.repeat(150) + '蓝鲸\n321粉丝',
+      links: [],
+    }),
+    model: async (_, sys, text, { tools }) => {
+      await tools.browsePage.execute({ url: 'https://example.org/find?term=蓝鲸' })
+      throw Object.assign(Error('private'), { statusCode: 429 })
+    },
+  })
+  const answer = await ask('用浏览器查蓝鲸')
+  assert.match(answer.body, /429.*\n\n网页原文摘录\n蓝鲸\n321粉丝/)
+  assert.equal(visited.length, 1)
+})

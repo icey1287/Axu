@@ -156,7 +156,7 @@ export function createJobs({ db, config: c, notify = () => {}, runAgent, plugins
       const instruction = job.plugin
         ? await plugins.brief(job.plugin, job.prompt, controller.signal)
         : job.purpose === 'browser'
-          ? '这是已确认的浏览器查阅任务。只读核对公开资料，返回链接、来源和未能验证的内容。不要修改文件、登录、提交表单、购买或发消息。\n\n' +
+          ? '这是已确认的浏览器查阅任务。用户指定 Chrome 或本机浏览器时，请使用浏览器扩展连接已有 Chrome，在新标签页核对，无法连接时明确说明。不要读取无关标签或个人信息。只读核对公开资料，返回链接、来源和未能验证的内容。不要修改文件、登录、提交表单、购买或发消息。\n\n' +
             job.prompt
           : '请在当前工作区内完成，不上传或外发，不读取凭据。结束时用中文说明产物、验证和限制。\n\n' +
             job.prompt

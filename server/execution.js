@@ -100,10 +100,13 @@ export function execution({ scope, signal, task }) {
   const protectedText = []
 
   const privateTerms = () => protectedText.join('\n')
+  const browserMissing = () => scope.browser && !completed.has('browser')
   function missing({ beforeWrite = false, document = false } = {}) {
-    if (completed.has('delegated') || (!scope.target && !task && !scope.planned && !scope.sources?.size))
-      return []
+    if (completed.has('delegated')) return []
     const needs = []
+    if (browserMissing()) needs.push('在本轮调用 browsePage 打开目标站点并读取搜索结果')
+    else if (scope.lookup && !completed.has('public')) needs.push('在本轮实际查询公开来源')
+    if (!scope.target && !task && !scope.planned && !scope.sources?.size) return needs
     if (scope.read && !completed.has('local')) needs.push('读取用户指定的本地内容')
     if (scope.sources?.size) needs.push('查阅余下的 ' + scope.sources.size + ' 个指定链接')
     else if (scope.online && !completed.has('public')) needs.push('查阅所需的公开来源')
@@ -120,6 +123,10 @@ export function execution({ scope, signal, task }) {
   async function run(name, label, input, perform) {
     signal?.throwIfAborted()
     const step = { name, label, status: 'running' }
+    if (!task && (name === 'readWeb' || name === 'browsePage')) {
+      const url = URL.parse(input.url)
+      if (url?.protocol === 'https:' && !url.username && !url.password) step.label += ' · ' + url.hostname
+    }
     steps.push(step)
     const publishing = outputs.has(name)
     task?.progress?.(step)
@@ -140,6 +147,7 @@ export function execution({ scope, signal, task }) {
       if (!failed && !output?.pending) {
         if (name === 'schedule' && output.verified) completed.add('delegated')
         if (publicTools.has(name)) completed.add('public')
+        if (name === 'browsePage') completed.add('browser')
         if (localReads.has(name) && (!['listFiles', 'findFiles'].includes(name) || !scope.requiresContent))
           completed.add('local')
         if ((publishing || name === 'documents') && output?.verified) completed.add('output')
@@ -148,6 +156,8 @@ export function execution({ scope, signal, task }) {
       results.push({ tool: name, result: output })
       return output
     } catch (err) {
+      const status = /网页返回 HTTP (\d{3})/.exec(err.message)
+      if (['readWeb', 'browsePage'].includes(name) && status) step.label += ' · HTTP ' + status[1]
       step.status = signal?.aborted ? 'cancelled' : 'failed'
       throw err
     } finally {
@@ -158,6 +168,7 @@ export function execution({ scope, signal, task }) {
     run,
     steps,
     missing,
+    browserMissing,
     privateTerms,
     summary: () =>
       JSON.stringify(

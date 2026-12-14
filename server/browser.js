@@ -41,19 +41,20 @@ export function parseFeed(xml, url) {
 }
 
 async function inspectPage(page, url) {
-  const billing = /^https:\/\/space\.bilibili\.com\/\d+/.test(url)
+  const profile = /^https:\/\/space\.bilibili\.com\/\d+/.test(url)
+  const posts = profile && new URL(url).pathname.endsWith('/dynamic')
   const video = /^https:\/\/www\.bilibili\.com\/video\//.test(url)
-  if (billing)
+  if (posts)
     await page
       .locator('a[href*="/video/BV"]')
       .first()
       .waitFor({ state: 'attached', timeout: 7500 })
       .catch(() => {})
   const result = await page.evaluate(
-    ({ billing, video }) => {
+    ({ profile, posts, video }) => {
       const clean = (s) => s?.replace(/\s+/g, ' ').trim() || ''
       const links = []
-      const selectors = billing
+      const selectors = posts
         ? 'a[href*="/video/BV"]'
         : location.hostname.endsWith('bing.com')
           ? '#b_results h2 a'
@@ -74,7 +75,7 @@ async function inspectPage(page, url) {
         const title = clean(
           a.title || a.querySelector('img')?.alt || a.innerText || a.getAttribute('aria-label'),
         ).slice(0, 180)
-        if (billing) {
+        if (posts) {
           url.search = ''
           url.hash = ''
         }
@@ -82,12 +83,14 @@ async function inspectPage(page, url) {
         links.push({ title, url: url.href })
         if (links.length >= 65) break
       }
-      const root = document.querySelector('main,article,[role=main]') || document.body
+      const root = profile
+        ? document.body
+        : document.querySelector('main,article,[role=main]') || document.body
       const text = (root?.innerText || '')
         .slice(0, 120000)
         .split('\n')
         .map(clean)
-        .filter((s) => s.length > 1 && s.length < 4000)
+        .filter((s) => (s.length > 1 || /^\d$/.test(s)) && s.length < 4000)
       const desc = clean(document.querySelector('meta[name=description]')?.content)
       if (video) {
         const tracks = Array.from(document.querySelector('video')?.textTracks || [])
@@ -103,7 +106,7 @@ async function inspectPage(page, url) {
           format: subtitles ? 'subtitles' : 'description',
         }
       }
-      if (billing)
+      if (posts)
         return {
           title: document.title,
           url: location.href,
@@ -114,14 +117,14 @@ async function inspectPage(page, url) {
       return {
         title: document.title,
         url: location.href,
-        text: [...new Set(text)].join('\n').slice(0, 26000),
+        text: (profile ? text : [...new Set(text)]).join('\n').slice(0, 26000),
         links,
         format: 'web',
       }
     },
-    { billing, video },
+    { profile, posts, video },
   )
-  if (billing) need(result.links.length, '未读到该 UP 主的视频列表，可能需要登录或站点限制了访问。')
+  if (posts) need(result.links.length, '未读到该 UP 主的视频列表，可能需要登录或站点限制了访问。')
   readable(result.text, result.title)
   need(result.text.trim().length >= 12, '网页没有可读内容。')
   return result
@@ -134,7 +137,7 @@ export async function readPublic(c, input, signal, { domains, render = false } =
       const timeout = AbortSignal.timeout(8500)
       const resource = await getPublic(u.href, {
         accept:
-          'text/html, application/xhtml+xml, application/rss+xml, application/atom+xml, application/xml, text/plain',
+          'text/html, application/xhtml+xml, application/rss+xml, application/atom+xml, application/xml, application/json, text/plain, text/csv',
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         domains,
         maxBytes: 4 * 1024 * 1024,
@@ -147,9 +150,9 @@ export async function readPublic(c, input, signal, { domains, render = false } =
         /^\s*<\?xml[\s\S]{0,180}<(?:rss|feed)\b/i.test(raw)
       )
         return parseFeed(raw, url)
-      if (/^text\/plain/i.test(type))
+      if (/^(?:text\/(?:plain|csv)|application\/(?:[\w.-]+\+)?json)\b/i.test(type))
         return { title: new URL(url).hostname, url, text: raw.slice(0, 26000), links: [], format: 'text' }
-      need(/html/i.test(type), '暂时只支持网页、纯文本和 RSS。')
+      need(/html/i.test(type), '暂时只支持网页、纯文本、CSV、JSON 和 RSS。')
       const article = await staticPage(raw, url)
       signal?.throwIfAborted()
       if (article) return article
@@ -310,19 +313,28 @@ export function createBrowser(config, reader = readPublic, model = complete) {
   async function fetchPage({ body, search, signal, render }) {
     signal?.throwIfAborted()
     if (!search) return read(config, publicURL(body).href, signal, { render })
-    let problem
+    let problem, fallback
+    const terms = body.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []
     for (const prefix of [
       'https://cn.bing.com/search?format=rss&q=',
       'https://html.duckduckgo.com/html/?q=',
     ]) {
       try {
         const result = await read(config, prefix + encodeURIComponent(body.slice(0, 240)), signal)
-        if (sources({ ...result, search: true }).length) return { ...result, search: true }
+        const page = { ...result, search: true }
+        const links = sources(page)
+        if (!links.length) continue
+        // Prefer a second engine over an unrelated first page. Preserve a
+        // fallback for translations or paraphrases without literal overlap.
+        const content = [page.text, ...links.map((link) => link.title)].join(' ').toLowerCase()
+        if (terms.length < 2 || terms.some((term) => content.includes(term))) return page
+        fallback ??= page
       } catch (error) {
         signal?.throwIfAborted()
         problem = error
       }
     }
+    if (fallback) return fallback
     if (problem instanceof UserError && problem.message.includes('Chrome')) throw problem
     throw new UserError('这次没有搜到可用的公开结果。换个关键词，或直接发给我网页链接。')
   }

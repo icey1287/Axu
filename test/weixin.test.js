@@ -206,3 +206,28 @@ test('在 Mac 测试微信连接仅发给扫码人，失败不重复发送、无
     wx.close()
   }
 })
+
+test('微信不自动附上仅出现在搜索结果里的候选链接', async (t) => {
+  const ctx = fixture(t)
+  ctx.db.pref('wx.account', user)
+  const sent = []
+  const wx = createWeixin({
+    ...ctx,
+    api: async ({ endpoint, body, signal }) => {
+      if (endpoint === 'getupdates') return blocked(signal)
+      sent.push(body.msg.item_list[0].text_item.text)
+    },
+    submit: async () => ({
+      space: 1,
+      body: '没有匹配结果',
+      meta: { searchOnly: true, links: [{ title: '飞书帮助', url: 'https://example.org/' }] },
+    }),
+  })
+  t.after(() => wx.close())
+  wx.start()
+  await wx.receive({ msgs: [message] })
+  await wx.flush()
+  assert.equal(sent.length, 1)
+  assert.match(sent[0], /没有匹配结果/)
+  assert.doesNotMatch(sent[0], /飞书|example.org/)
+})

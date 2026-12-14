@@ -24,9 +24,10 @@ function excerpt(text, limit) {
 export function dialogue(db, s, before, { level, via, project, inactive = new Set() }) {
   const kept = [],
     ids = [],
+    protectedHistory = [],
     queries = [],
     links = []
-  const result = { history: kept, historyIds: ids, queries, links }
+  const result = { history: kept, historyIds: ids, queries, links, protectedHistory }
   if (level === 'single' || before === 0) return result
   const visible = ({ meta, body, photo }) =>
     meta.level === level &&
@@ -57,6 +58,10 @@ export function dialogue(db, s, before, { level, via, project, inactive = new Se
     if (remaining < question.length + answer.length) break
     remaining -= question.length + answer.length
     kept.unshift({ role: 'user', content: question }, { role: 'assistant', content: answer })
+    // Carry the origin of private context forward without classifying
+    // every ordinary conversation topic as a local record.
+    if (m.context?.length || m.documents?.length || m.privateSources || (m.local && !m.links?.length))
+      protectedHistory.push(question, answer)
     ids.unshift(q.id, a.id)
     if (m.queries) queries.push(...m.queries)
     if (m.links) links.push(...m.links)

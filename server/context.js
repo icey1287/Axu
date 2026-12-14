@@ -157,6 +157,7 @@ export async function converse({
     system,
     documents: initialDocuments,
     historyIds = [],
+    protectedHistory = [],
     queries = [],
     links = [],
   } = material
@@ -210,7 +211,7 @@ export async function converse({
       memory,
       privateParts: [
         ...memories.map((m) => m.body),
-        ...history.map((m) => m.content),
+        ...protectedHistory,
         ...system.split('\n').slice(1),
       ].join('\n'),
       learning,
@@ -228,7 +229,11 @@ export async function converse({
       respond(model, c, instruction + '\n' + system + continuation, text, {
         tools,
         history,
-        onText: onText && ((text) => onText(prose(text, true))),
+        onText:
+          onText &&
+          ((text) => {
+            if (!assistant?.loop?.missing({ document }).length) onText(prose(text, true))
+          }),
         signal,
         max: document ? 4400 : 2100,
         finished: assistant?.finished,
@@ -246,6 +251,13 @@ export async function converse({
       signal?.throwIfAborted()
       const remaining = assistant.loop.missing({ document })
       if (remaining.length && !assistant.finished()) {
+        if (assistant.loop.browserMissing())
+          return {
+            body: assistant.problem()
+              ? '本轮未能读取目标页面。' + assistant.problem()
+              : '这次模型没有完成浏览器查询，无法确认网页是否可访问。',
+            meta: { ...assistant.meta(), error: true, local: true },
+          }
         const reason = assistant.problem() || '可以换个来源或补充路径再试。'
         return {
           body: '还没完成' + remaining.join('、') + '。' + reason,
@@ -292,6 +304,7 @@ export async function converse({
       return assistant.explicit(assistant.request.query, true, reason)
     }
     if (assistant?.finished()) return assistant.handoff()
+    const excerpt = assistant?.browserExcerpt?.()
     const lead = facts.created?.length
       ? '已新建' + facts.created.map((path) => '「' + path + '」').join('、') + '。'
       : facts.links?.length
@@ -300,7 +313,10 @@ export async function converse({
           ? '已经找到文件，暂时没能完成分析。'
           : ''
     return {
-      body: lead + (/[。！？]$/.test(reason) ? reason : reason + '。'),
+      body:
+        lead +
+        (/[。！？]$/.test(reason) ? reason : reason + '。') +
+        (excerpt ? '\n\n网页原文摘录\n' + excerpt : ''),
       meta: { ...facts, error: true },
     }
   }
