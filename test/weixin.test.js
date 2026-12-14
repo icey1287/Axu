@@ -4,6 +4,7 @@ import { createCipheriv, randomBytes } from 'node:crypto'
 import { createWeixin, channelFor } from '../server/weixin.js'
 import { parseWire, decodeImage, origin } from '../server/ilink.js'
 import { fixture } from './helpers.js'
+import { chatStory, desktopStory } from '../scripts/demos/weixin.js'
 
 const user = { user: 'me', bot: 'my-bot', token: 'not-a-real-token', base: 'https://ilinkai.weixin.qq.com' }
 const message = {
@@ -96,4 +97,25 @@ test('保留 uint64 编号，校验服务地址，图片支持两种密钥编码
   const buf = Buffer.concat([enc.update(Buffer.from('测试照片')), enc.final()])
   for (const k of [key, Buffer.from(key.toString('hex'))])
     assert.equal(decodeImage({ media: { aes_key: k.toString('base64') } }, buf).toString(), '测试照片')
+})
+
+test('演示中的微信消息经过收发队列和插件，临时练琴不影响旅费合计', async () => {
+  const turns = await chatStory()
+  assert.deepEqual(
+    turns.map((t) => t.expenses.length),
+    [1, 2, 2, 2],
+  )
+  assert.deepEqual(
+    turns.at(-1).expenses.map((x) => x.category),
+    ['餐饮', '交通'],
+  )
+  assert.equal(turns.at(-1).practice[0].piece, '夜曲')
+})
+
+test('微信派工要等确认，桌面回执返回后先试跑，明确启用才写入', async () => {
+  const stream = await desktopStory()
+  assert.match(stream[1].text, /确认 1/)
+  assert.match(stream[4].text, /尚未启用/)
+  assert.match(stream[6].text, /没有写入/)
+  assert.match(stream[10].text, /餐饮/)
 })

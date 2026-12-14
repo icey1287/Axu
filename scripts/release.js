@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import pkg from '../package.json' with { type: 'json' }
 import { releasePath, sha256 } from './runtime.js'
+import { chatStory, exampleBytes, sampleName } from './demos/weixin.js'
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)))
 if (process.platform !== 'darwin') throw Error('需要 macOS')
@@ -73,5 +74,10 @@ for (const arch of targets) {
   rmdirSync(stage)
   hashes.push(hash + '  ' + file)
 }
+const bytes = exampleBytes()
+await chatStory(bytes)
+const plugin = join(folder, sampleName)
+writeFileSync(plugin, bytes)
+hashes.push(sha256(plugin) + '  ' + sampleName)
 writeFileSync(join(folder, 'SHA256SUMS.txt'), hashes.join('\n') + '\n')
 console.log(folder, '\n' + hashes.join('\n'))
