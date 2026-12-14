@@ -139,7 +139,7 @@ export async function dispatchAntigravity(c, job, signal, report) {
     if (existsSync(path + '.receipt')) {
       const out = JSON.parse(readFileSync(path + '.receipt', 'utf8'))
       unlinkSync(path + '.receipt')
-      need(out.ok, 'Antigravity 未能接单，请核对桌面的登录、项目和地区限制。')
+      need(out.ok, '任务未送达。请确认 Antigravity 已登录，并检查当前工作区绑定的项目。')
       report({ event: 'prepared', threadId: out.id || job.external || null, cursor: 0 })
       return { status: 'handed', result: '已交给 Antigravity Desktop。进度与结果请在桌面会话中查看。' }
     }

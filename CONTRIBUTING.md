@@ -22,7 +22,7 @@
 
 ## 接入另一个对话工具
 
-先看 [后台适配器注册表](server/chat-agents.js) 和 [协议测试替身](test/fixtures/chat-peer.mjs)。新工具需要实现安装检测、状态与可选模型查询、单轮文字会话、增量输出和中断。支持 ACP 的工具优先复用 [ACP 适配器](server/acp-chat.js)。需要新协议时，参考 [Codex App Server](server/codex-chat.js)。注册表决定主对话下拉列表和可保存的后端。Claude Code 与 OpenCode 尚未注册。
+先看[后台适配器注册表](server/chat-agents.js)和[协议测试示例](test/fixtures/chat-peer.mjs)。新工具需要实现安装检测、状态与可选模型查询、单轮文字会话、增量输出和中断。支持 ACP 的工具优先复用 [ACP 适配器](server/acp-chat.js)。需要新协议时，参考 [Codex App Server](server/codex-chat.js)。注册表决定主对话下拉列表和可保存的后端。
 
 用新的临时目录运行每次交流。只允许读取该工具自己的登录配置，限制写入和子进程，拒绝工具请求，取消或关机时收尾。不要把 API 密钥复制给 Agent。工具协议无法约束的行为要在进程边界补足。编写针对真实协议事件的测试，检查切换后的记忆、仅本条、退出清理、权限和异常状态。添加支持时，不要改动桌面派工的历史或权限约定。
 

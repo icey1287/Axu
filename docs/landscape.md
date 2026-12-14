@@ -1,14 +1,16 @@
 # 一台 Mac，几件同时发生的事
 
-2026 年 12 月 14 日调研 · 依据官方文档与项目作者的公开说明。下文的设计建议和验收场景不代表已实现的功能，也没有对各项目做长期稳定性测试。
+2026 年 12 月 14 日 · 本文依据各项目的官方文档和作者公开说明，介绍阿序在对话、记忆和桌面任务上的设计取舍。具体用法见[使用手册](guide.md)。
 
-**已有多种方案能从微信给电脑派活。** 只想在手机上用 Codex，可以先试 [codex-weixin](https://github.com/XavierJiezou/codex-weixin)。要接多个聊天渠道、跑定时任务和控制浏览器，可以从 [OpenClaw](https://docs.openclaw.ai/) 开始。Axu 最值得验证的问题是，在同一个私聊里穿插旅行、找实习和写代码，一个月后还能否准确找回某段经历、某项决定和它的出处。
+在同一个微信对话里，你刚记下一笔船票，实习岗位的更新就到了。又过了一会儿，电脑上的代码也改好了。这时你问「这趟花了多少」，阿序该翻哪本账？
+
+把消息从手机送到电脑，已有 [codex-weixin](https://github.com/XavierJiezou/codex-weixin) 这样的工具。[OpenClaw](https://docs.openclaw.ai/) 还可以接入多个聊天渠道、执行定时任务和控制浏览器。阿序把工作区和话题分开管理，让几件事可以在同一个聊天窗口里穿插进行。
 
 ## 这版选择
 
-优先做可常驻的 Mac 原生应用，微信作为可选入口。参考 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的插件化思路，将具体生活场景拆成可独立开发和试用的小工具。阿序的插件用自己的精简接口和 QuickJS 沙箱，目前不兼容 DSH 插件包。
+阿序常驻 Mac 菜单栏，也可以接入微信。借鉴 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的插件化设计，记账、练琴这类日常需求各自做成小工具。阿序的插件使用[自己的接口](plugin-sdk.md)和 QuickJS 沙箱，不能直接导入 DSH 插件包。
 
-例如在旅行工作区说「帮我做个旅费插件」。桌面会话里留下开发记录，本地沙箱验证版本，批准后才读写这个工作区的账目。改了脚本后，旧版继续运行。试跑、授权和回退由原生应用统一处理。要评价这种方式是否有用，可以看下一次出现未预设的需求时，用户能否在一段对话中得到可反复使用的工具。
+比如，你在旅行工作区说「帮我做个旅费插件」。确认后，Codex Desktop 会留下开发记录，阿序在本机试跑插件。等你启用它，才开始往这个工作区的账本里记账。后来想加上按天统计，也可以接着说。新版启用前，原来的账本照常工作。
 
 ## 同一个账号，两种会话
 
@@ -17,7 +19,7 @@
 阿序用 SQLite 保留对话。微信和 Mac 的消息经过相同的处理逻辑。每次普通问答从当前范围组装一次上下文，按需打开一个独立的临时进程，结束后清理。代价是启动有延迟，好处是换工具、切工作区、临时单问时不用依赖任何一个工具的历史语义。
 
 - [Codex App Server](https://developers.openai.com/codex/app-server/) 用标准输入输出收发请求，检查登录和可选模型。日常问答创建只读临时线程。用户另行确认的工程任务，走[桌面桥](../bridge/README.md)，在 Desktop 里留下一段能打开的开发历史。
-- [DeepSeek Harness ACP](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/acp/acp) 与 [Antigravity ACP](https://antigravity.google/docs/cli/acp/) 通过 [ACP TypeScript SDK](https://github.com/agentclientprotocol/typescript-sdk) 通信。DSH 使用临时会话目录，区分工具账号与 API 路由。Antigravity 的后台对话与 [Desktop Sidecar](https://antigravity.google/docs/sidecars/) 是两条不同的连接，受地区限制，尚未在真实账号上验证。
+- 阿序通过 [ACP TypeScript SDK](https://github.com/agentclientprotocol/typescript-sdk) 接入 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/acp/acp) 和 [Antigravity](https://antigravity.google/docs/cli/acp/)。DSH 使用临时会话目录，模型菜单区分账号和 API 两种来源。Antigravity 的日常对话通过 ACP 在后台运行，桌面任务由 [Sidecar](https://antigravity.google/docs/sidecars/) 转交给绑定的项目。
 - 兼容 API 与回环地址上的本地模型复用 AI SDK。独立意图判断默认关闭。计划任务、插件激活和桌面派工都由阿序执行，模型生成的一句「确认」不产生授权。
 
 ## 已有方案做到哪里
@@ -33,7 +35,7 @@
 
 两个产品细节很值得借鉴。[Meta Muse](https://www.meta.com/help/superintelligence/1126304576638594/) 允许按应用选择关闭、只读或可操作，并在重要动作前请求确认。[Grok Bot](https://docs.grok.com/grok-bot/get-started) 让用户先看一次结果，再把满意的做法设成例行任务。它使用云电脑，Mac 本地运行需要另外考虑离线与休眠。
 
-## 用一段真实对话检验设计
+## 如果在等船时切换了话题
 
 假设去海岛前，助手推荐了三处景点。到码头后你发来一张照片和一句“候船厅有架钢琴。我把那首夜曲弹完了。”途中让 Codex 修一个导出问题，接着收到实习岗位更新。晚上你问“今天等船的时候做了什么？”
 
@@ -41,8 +43,6 @@
 2. **让任务回到原处。** 代码回执和岗位更新各自标明来源，写回发起任务的空间和会话。它们不会改变下一句话默认接续的旅行话题。
 3. **让记忆有边界。** 弹过一首夜曲属于这段经历。用户明确说“旅行时我喜欢找有钢琴的车站”后，才把它作为其他旅行也能用的偏好。
 4. **用失败检验可靠性。** 重连后同一张照片只出现一次。网页没打开时报告检查失败，不写成“今天没有新岗位”。微信发送失败后，本机仍能找到结果。
-
-这些是可以复现和检查的产品目标。公开资料无法证明市场上没有其他实现同样体验的产品。
 
 ## 接入时容易忽略的限制
 

@@ -22,7 +22,7 @@ extension AgentInfo {
         switch id {
         case "codex": return "Codex App Server"
         case "dsh": return "安装 dsh 并在工具内配置账号或密钥"
-        default: return "需要支持 ACP 的 agy 命令，尚未在本机实测"
+        default: return "需要支持 ACP 的 agy 命令行工具"
         }
     }
 }
@@ -166,7 +166,6 @@ struct AgentPicker: View {
                         .help("发送一句固定的测试文字，可能消耗工具额度，不发送个人资料")
                 }
                 if verified { Label("连接成功，已收到测试回复", systemImage: "checkmark.circle").captioned(.leaf) }
-                if current.id == "agy" { Text("Antigravity 的地区与账号限制由服务商决定，此连接尚未实机验证。").captioned(.burnt) }
                 Text("日常聊天在后台运行。测试连接会发送一句固定文字，可能使用工具额度。")
                     .captioned().fixedSize(horizontal: false, vertical: true)
             } else if !agents.isEmpty {

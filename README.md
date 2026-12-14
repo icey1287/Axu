@@ -126,4 +126,4 @@
 
 </details>
 
-<sub>微信画面和桌面派工使用模拟对话，收发队列、插件试跑和账本都在阿序里实际运行。Mac 画面来自原生窗口。[演示如何制作](CONTRIBUTING.md#重新生成-readme-动图)</sub>
+<sub>微信对话和桌面交接为模拟演示，Mac 画面来自阿序的原生窗口。[演示如何制作](CONTRIBUTING.md#重新生成-readme-动图)</sub>

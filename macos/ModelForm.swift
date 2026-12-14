@@ -286,7 +286,7 @@ private struct SidecarEditor: View {
         DisclosureGroup("Antigravity Desktop · " + (state.system.agy ? "已连接" : "项目连接"), isExpanded: $open) {
             if open {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("仅用于桌面派工。绑定时会备份 Antigravity 的设置并添加阿序的 Sidecar。此连接尚未实机验证，受账号与地区限制。接单后需在 Antigravity 查看结果。")
+                    Text("绑定时，阿序会备份 Antigravity 的设置并添加 Sidecar。任务送达后，请在 Antigravity 的项目会话里查看进度和结果。")
                         .captioned().fixedSize(horizontal: false, vertical: true)
                     if let projects {
                         if !projects.projects.isEmpty {

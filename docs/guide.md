@@ -10,11 +10,11 @@
 
 第一次打开，先看看「使用已有 Agent」。如果 Codex 旁边写着「可用」，选中它，点「开始聊天」，试着问一句「我只剩十分钟，今晚怎么练琴？」。已有登录可以直接沿用，阿序不要求你再填一份 API Key。模型权限、额度与费用由所选工具或服务商决定。
 
-![阿序首次打开时的四种选择。图中的 Codex 为临时测试替身。](screenshots/welcome.png)
+![首次打开阿序，选择「使用已有 Agent」并选中 Codex](screenshots/welcome.png)
 
 「已安装」表示找到了程序，账号或模型还需核实。「需要登录」时先在对应工具里登录或配置凭据，再回阿序点「重新检测」。点「测试连接」会发一句固定的测试文字，可能消耗少量额度，测试不会带上聊天记录和记忆。
 
-- **使用已有 Agent**　支持 [Codex App Server](https://developers.openai.com/codex/app-server/)、[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 ACP 模式和 [Antigravity ACP](https://antigravity.google/docs/cli/acp/)。DSH 请选择自己有权限的账号或 API 模型。已验证 DSH 的协议连接与缺少凭据时的提示，尚未验证付费账号回复。Antigravity 有地区限制，尚未在真实账号上验证。
+- **使用已有 Agent**　从列表里选 [Codex](https://developers.openai.com/codex/app-server/)、[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 或 [Antigravity](https://antigravity.google/docs/cli/acp/)。使用 DeepSeek Harness 时，可以在模型菜单里选择账号或 API 对应的模型。使用 Antigravity 时，需要安装支持 ACP 的 `agy` 命令行工具。
 - **模型 API**　选服务商，或点「自定义 · OpenAI 兼容服务」。核对 Base URL，填入该服务的 API Key。按回车或点「获取模型」读取可选模型，也可以直接填写模型名称。点「测试连接」，再保存。切换服务地址会清空正在输入的密钥。
 - **本地模型**　先在 Ollama 或 LM Studio 启用本地服务并加载模型。回到阿序选择服务商，点「获取模型」或手填名称。本机服务不要求鉴权时可留空密钥。此选项只连接本机。
 - **暂时离线**　可以记事、找笔记、试用不依赖模型的插件、转 MIDI 和整理回忆册。点「先跳过」也行。
@@ -90,7 +90,7 @@ npm run install:mac -- --open
 
 ![微信里请 Codex 做一个工具，检查通过后回一句好就能用](demos/handoff.gif)
 
-<sub>两段微信动画使用模拟账号和桌面交接，演示代码来自仓库里的示例。阿序实际处理消息、运行插件和核算账目。真正开发出的插件取决于需求与桌面模型，名称、说法和检查项数可能不同。</sub>
+<sub>动画模拟了微信对话和桌面交接。想试试同一本账，可以直接导入[旅行记账插件](https://github.com/icey1287/Axu/releases/download/v1.1.0/travel-expenses.zip)。</sub>
 
 ### 其他时候，可以这样说
 
@@ -119,7 +119,7 @@ npm run install:mac -- --open
 
 确认开发需求后，Codex Desktop 会打开可以接手的项目线程。到阿序的「桌面任务」看状态和结果，点开线程继续改。插件开发固定交给 Codex Desktop。若绑定了已有的工程目录，请在 Mac 确认该工程的派工。交接时会传需求和必要的项目说明，更新插件时还会附上原来的源码。
 
-Antigravity Desktop 需要先在「桌面任务」里展开项目连接，选择已有 Sidecar 所用的项目，或粘贴自己的项目标识。点「绑定到当前工作区」后重启 Antigravity。阿序会备份原配置，并注册当前工作区的连接。此项尚未实机验证，只能确认桌面接单，结果请在 Antigravity 的原会话里查看。
+要把任务交给 Antigravity Desktop，打开「设置 → 桌面任务」，展开「Antigravity Desktop · 项目连接」。选择已有项目或粘贴项目标识，点「绑定到当前工作区」，然后重启 Antigravity。阿序会备份原配置并添加 [Sidecar](https://antigravity.google/docs/sidecars/)。看到「已转交」后，去 Antigravity 的项目会话里查看进度和结果。
 
 ## 在 Mac 上试用和分享
 
@@ -156,7 +156,7 @@ Antigravity Desktop 需要先在「桌面任务」里展开项目连接，选择
 ## 连接与边界
 
 - **Codex Desktop** 需要已登录的桌面应用和 Python 3.9+。复用 [codex-bridge](https://github.com/sssn-tech/codex-bridge) 的部分代码，调用桌面自带的通信程序创建持久线程、排队、打开桌面深链。由 Desktop 执行回合，历史留在桌面，不调用 `codex exec`。同一工作区、话题、用途和目录下会续接上次线程。桌面可能需要你确认项目权限。[实现细节](../bridge/README.md)
-- **Antigravity Desktop** 通过 [Sidecar](https://antigravity.google/docs/sidecars/) 投递到已绑定项目，可从「设置 → 桌面任务」绑定。当前只确认桌面接单，需到原会话查看结果。受账号与地区限制，这条通道尚未在线验收。
+- **Antigravity Desktop** 按工作区绑定项目。只用 Antigravity 聊天时，无需[设置桌面任务](#让谁来聊天让谁来做事)。
 - **菜单栏常驻** 可在设置中打开「登录时启动」。当天错过的定时任务会在恢复后补跑，跨天不会逐日重放。
 - **微信 ClawBot** 是可选入口。点「连接微信」后本人扫码，需要时按提示输入验证码。使用 [腾讯 iLink](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md) 出站轮询，只处理绑定者的消息。支持文字、图片和微信已转写的语音。会话上下文过期时，先从微信发一条消息再重试。绑定已有工程的任务需要回 Mac 确认。
 - **网页读取** 通过 Playwright 按需启动本机 Chrome 的独立临时会话，读取公开 HTTPS 页面或 RSS。在「插件」里可关闭。不会沿用个人登录资料。要登录、验证、限制访问的页面可能失败。网站顺序不一定代表最新投稿，只有标题或简介时不能据此断言完整视频内容。
