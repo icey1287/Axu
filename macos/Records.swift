@@ -27,6 +27,7 @@ struct Topic: Decodable {
     var key: String { "\(space).\(id)" }
 }
 struct Citation: Decodable, Hashable { let title, url: String }
+struct CodexReference: Decodable, Identifiable { let id, title: String }
 struct LocalReference: Decodable { let name, path: String }
 struct Metadata: Decodable {
     let via, kind, plugin: String?
@@ -38,6 +39,7 @@ struct Metadata: Decodable {
     let links: [Citation]?
     let actions: [String]?
     let files: [LocalReference]?
+    let codex: [CodexReference]?
 }
 struct ChatLine: Decodable, Identifiable {
     let id: Int
@@ -206,6 +208,7 @@ struct AppInfo: Decodable {
     let name, model, base, router, routerModel, routerBase, data, pluginPath, cwd: String
     let backend, agentModel, codeAgent, browserAgent: String
     let providers: [Provider]
+    let codexHistory: Bool
     let hasKey, hasRouterKey, modelReady, needsSetup, web, mac, music, chrome, codex, agy, custom: Bool
     var service: String {
         switch backend {

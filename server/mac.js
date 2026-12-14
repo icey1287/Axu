@@ -125,7 +125,7 @@ export function redact(text) {
     .replace(/(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[a-z0-9_-]{12,}/gi, '[已隐藏密钥]')
     .replace(/\bBearer\s+[\w.\/+=-]{8,}/gi, '[已隐藏凭据]')
     .replace(
-      /^(?=.*(?:api[_ -]?key|access[_ -]?key|client[_ -]?secret|token|password|authorization|bearer |密码|密钥)[\w"' \t-]{0,48}[:=]).+$/gim,
+      /^(?=.*(?:api[_ -]?key|access[_ -]?key|client[_ -]?secret|token|password|authorization|bearer |密码|密钥|验证码|令牌|口令|私钥)[\w"' \t-]{0,48}(?:[：:=]|[是为][ \t]*\S)).+$/gim,
       '[已隐藏凭据]',
     )
 }

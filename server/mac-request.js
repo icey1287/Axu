@@ -1,3 +1,4 @@
+import { spokenNumber } from './language.js'
 import { basename } from 'node:path'
 import { prettySize } from './mac.js'
 import { phrase } from './followups.js'
@@ -13,18 +14,12 @@ const refers =
   /刚才|上面|上一|上次|这[份个篇几些]|那[份个篇几些]|它|里面|其中|第[\d一二三四五六七八九十两]+|最新的|最大的|最后一|最上面|继续看|下一页|还有呢|再列|继续读|接着读|下一段|接下来呢|再读一点/
 const negated =
   /(?:不要|不需要|不想|不希望|不许|不用|别|禁止)(?:再|去|帮我|打开|读取|查看|访问|搜索|查找|浏览)*.{0,8}(?:文件|电脑|本地|本机|桌面|下载|目录|软件|应用|磁盘|[Mm]ac)/
-function number(input) {
-  if (/^\d+$/.test(input)) return Number(input)
-  const [tens, units] = input.replace('两', '二').split('十')
-  const digit = (n) => '零一二三四五六七八九'.indexOf(n)
-  return units === undefined ? digit(tens) : (tens ? digit(tens) : 1) * 10 + digit(units)
-}
 const ordinals =
   /第\s*([0-9]{1,2}|[一二三四五六七八九两]?十[一二三四五六七八九]?|[一二三四五六七八九两])\s*[个篇项条份本]?/
 export function referred(items, text) {
   if (!items?.length) return
   const ordinal = text.match(ordinals)
-  if (ordinal) return items[number(ordinal[1]) - 1]
+  if (ordinal) return items[spokenNumber(ordinal[1]) - 1]
   if (/最后一/.test(text)) return items.at(-1)
   if (/最新的|最上面/.test(text)) return items[0]
   const named = items.filter((item) => item.name && fold(text).includes(fold(item.name)))
@@ -52,7 +47,8 @@ export function macRequest(text, previous) {
     previous?.files?.length &&
     ((!mentionedFolder(ask) && refers.test(text) && !/最新的(?:新闻|资讯|天气|消息|动态|版本)/.test(text)) ||
       previous.files.some((f) => fold(text).includes(fold(f.name))))
-  if (negated.test(text) || /^(?:假如|如果|假设|教我|怎么|如何|为什么|不要|别|不用)/.test(ask)) return {}
+  if (negated.test(text)) return { noMac: true }
+  if (/^(?:假如|如果|假设|教我|怎么|如何|为什么|不要|别|不用)/.test(ask)) return {}
   const launch = ask
     .match(
       /^(?:在(?:我的)?(?:电脑|mac|本机)上?)?(?:打开|启动|运行一下|切到应用)(?:一下)?(?:我的|电脑上的|Mac 上的|应用程序|应用|软件)?\s*[「“"]?([^，。！？?：:「」“”"\/\n]{1,42}?)[」”"]?(?:吧|好吗|行吗|可以吗|好不好)?$/i,
@@ -198,7 +194,7 @@ export function macRequest(text, previous) {
       sort: /最大|大小/.test(ask) ? 'size' : 'recent',
       keyword: ext ? '.' + ext : '',
       kind,
-      limit: n ? Math.min(40, number(n)) : 12,
+      limit: n ? Math.min(40, spokenNumber(n)) : 12,
     },
   }
 }

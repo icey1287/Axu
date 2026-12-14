@@ -88,6 +88,23 @@ for await (let line of createInterface({ input: process.stdin })) {
       reply({ configOptions: [] })
     } else if (method === 'session/prompt') {
       const data = JSON.parse(p.prompt[0].text.split('\n').at(-1))
+      if (behavior === 'history' && data.input.includes('对我的印象')) {
+        const body = JSON.stringify(data)
+        const evidence = body.includes('左右手分开标出指法') && body.includes('降半音给我练习')
+        const irrelevant = /NEVER_INCLUDE|axu_tool|PRIVATE_TOKEN/.test(body)
+        notify('session/update', {
+          sessionId,
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            content: {
+              type: 'text',
+              text: evidence && !irrelevant ? '你很在意曲谱能不能直接上手练。' : '没有拿到准确的记录',
+            },
+          },
+        })
+        reply({ stopReason: 'end_turn' })
+        continue
+      }
       const chunk = (text) =>
         notify('session/update', {
           sessionId,

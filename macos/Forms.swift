@@ -172,9 +172,10 @@ struct SettingsForm: View {
         }
     }
     func toolStatus(_ info: AppInfo) -> String {
-        let items = [info.web ? "网页读取" : nil, info.mac ? "本机访问" : nil].compactMap {
-            $0
-        }
+        let items = [info.web ? "网页读取" : nil, info.mac ? "本机访问" : nil, info.codexHistory ? "Codex 对话" : nil]
+            .compactMap {
+                $0
+            }
         return items.isEmpty ? "管理权限" : items.joined(separator: " · ")
     }
     func setting<C: View>(_ icon: String, _ title: String, @ViewBuilder detail: () -> C) -> some View {
@@ -341,6 +342,7 @@ struct HelpForm: View {
         ("整理回忆册", "把这次旅行整理成一本回忆册"), ("找回话题", "接着聊候船厅"),
         ("联网查证", "请查一下 Swift 官网，看看最近发布了什么"),
         ("这台 Mac", "看看我电脑的配置和剩余空间"), ("找文件", "下载里最近有哪些文件？"),
+        ("Codex 对话", "看下最近和 Codex 的聊天记录，谈谈对我的印象"),
         ("委托开发", "让 Codex 给这个项目增加深色模式"),
         ("加新功能", "帮我加一个功能，记录实习投递进度"), ("插件列表", "有哪些插件？"),
         ("每日统计", "每天晚上九点告诉我这周练了多久"), ("查看更多", "你能做什么？"),

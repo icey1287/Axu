@@ -13,7 +13,7 @@ export function workspaceWords(text) {
   )
   if (switchTo) return { change: switchTo[1].trim() }
   const temp = value.match(
-    /^(?:(?:把)?这(?:一)?(?:条|次|件事)(?:消息)?)?(?:记在|记到|放到|放在|发到|交给工作区|只在|临时用)\s*[「“]?([^，,：:」”\s]{1,32}?)[」”]?(?:工作区)?[，,：:\s]+([\s\S]+)$/,
+    /^(?:(?:把)?这(?:一)?(?:条|次|件事)(?:消息)?)?(?:记在|记到|放到|放在|发到|交给工作区|只在(?!本地|本机|电脑|[Mm]ac)|临时用)\s*[「“]?([^，,：:」”\s]{1,32}?)[」”]?(?:工作区)?[，,：:\s]+([\s\S]+)$/,
   )
   if (temp) return { destination: temp[1], text: temp[2].trim() }
   if (/^(?:新对话|另开|开|重新开|换|新建|开始)(?:一[个段]|个)?(?:新的?)?(?:对话|话题|聊天)$/.test(value))
@@ -109,10 +109,11 @@ export function developmentRequest(text) {
   )
 }
 
-function number(value) {
+export function spokenNumber(value) {
+  value = value.replace('两', '二')
   if (/^\d+$/.test(value)) return Number(value)
   const chars = '零一二三四五六七八九'
-  const [left, right] = value.replace('两', '二').split('十')
+  const [left, right] = value.split('十')
   return right === undefined
     ? chars.indexOf(left)
     : (left ? chars.indexOf(left) : 1) * 10 + (right ? chars.indexOf(right) : 0)
@@ -122,10 +123,10 @@ function parseDaily(text) {
     /^每天\s*(早上|上午|中午|下午|晚上|晚|凌晨)?\s*([0-9一二三四五六七八九十两零]{1,3})(?:[:：](\d\d)|[点时](?:(半)|([0-9一二三四五六七八九十零]{1,3})分)?)\s*[，,。]?\s*(?:请|帮我|告诉我|发给我|提醒我|给我|发我|汇报一下|统计一下)?\s*(.+)$/,
   )
   if (!clock) return
-  let hour = number(clock[2])
+  let hour = spokenNumber(clock[2])
   if (/下午|晚上|晚|中午/.test(clock[1]) && hour < 12) hour += 12
   if (clock[1] === '凌晨' && hour === 12) hour = 0
-  const minute = clock[4] ? 30 : number(clock[3] || clock[5] || '0')
+  const minute = clock[4] ? 30 : spokenNumber(clock[3] || clock[5] || '0')
   need(hour >= 0 && hour < 24 && minute >= 0 && minute < 60, '时间没听清，可以说「每天晚上九点」。')
   return {
     clock: String(hour).padStart(2, '0') + ':' + String(minute).padStart(2, '0'),

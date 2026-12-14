@@ -16,6 +16,7 @@ const guide = [
   '「有哪些插件？」「帮我做一个旅行记账插件」',
   '「每天晚上九点告诉我这周练了多久」「看看我的订阅」「暂停练琴提醒」',
   '「杭州明天要带伞吗？」「看一下我的电脑配置」「下载里最近有哪些文件？」「总结第二个」',
+  '「看看我最近和 Codex 聊了什么」「根据这些对话说说你对我的印象」',
   '「让 Codex 写一个节拍器」「打开浏览器查一下实习岗位」「看看任务进度」',
   '等我问要不要开始时，说「好」或「算了」就行。微信里说「停止生成」可以打断回复。',
 ].join('\n')
@@ -264,6 +265,8 @@ export function createHarness({
         const assistant = createAssistant({ ...args, via, browse, plugins, jobs, launch })
         if (level !== 'single') args.assistant = assistant
         if (!control && !literal && mode === 'auto') result = taskReply({ db, s, via, jobs, text, question })
+        if (!result && !control && mode === 'auto' && assistant.request.codex && !developmentRequest(text))
+          result = await assistant.direct()
         if (!control && !literal && !result)
           result = await pluginAction({
             db,

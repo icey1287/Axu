@@ -425,6 +425,22 @@ private struct Bubble: View {
                                 }.padding(.top, 4)
                             }.font(.system(size: 12.5)).foregroundStyle(Color.dusk)
                         }
+                        if let chats = meta.codex, !chats.isEmpty, state.system.codexHistory {
+                            DisclosureGroup("在 Codex 中查看（\(chats.count)）") {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    ForEach(chats) { chat in
+                                        if UUID(uuidString: chat.id) != nil,
+                                            let url = URL(string: "codex://threads/" + chat.id)
+                                        {
+                                            Link(destination: url) {
+                                                Label(chat.title, systemImage: "arrow.up.right.square").lineLimit(
+                                                    1)
+                                            }
+                                        }
+                                    }
+                                }.padding(.top, 4)
+                            }.font(.system(size: 12.5)).foregroundStyle(Color.dusk)
+                        }
                         if let links = meta.links {
                             ForEach(Array(links.prefix(6).enumerated()), id: \.offset) { _, item in
                                 if let url = URL(string: item.url), url.scheme == "https" {

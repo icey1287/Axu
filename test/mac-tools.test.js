@@ -284,3 +284,18 @@ test('追问第二份里要求带什么，不用再说读取，也不附上同�
   assert.deepEqual(launches, [['/usr/bin/open', ['-R', join(downloads, '课表.md')]]])
   assert.equal(requests.length, 1)
 })
+
+test('普通表达也能用本机工具，不再要求用户说出“文件”“读取”等关键词', async (t) => {
+  const { wx, call } = setup(t, async (_c, _sys, text, { tools }) => {
+    if (!tools?.findFiles || !tools.readFile) return '没有查询能力'
+    const result = await tools.findFiles.execute({ folder: '下载', keyword: '课表' })
+    const source = await tools.readFile.execute({ path: result.entries[0].path })
+    return source.text
+  })
+  const result = await wx('老师发的那张课表里，下次得带啥来着？')
+  assert.match(result.body, /琴谱/)
+  assert.deepEqual(result.meta.actions, ['查找文件', '阅读文件'])
+  assert.equal((await call('state')).jobs.length, 0)
+  await call('tool', { key: 'mac', enabled: false })
+  assert.equal((await wx('老师发的那张课表里，下次得带啥来着？')).body, '没有查询能力')
+})

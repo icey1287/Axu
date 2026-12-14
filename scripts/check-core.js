@@ -5,6 +5,7 @@ import { join, resolve as absolute } from 'node:path'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
+import { codexLibrary, pianoThreads } from '../test/fixtures/codex-history.mjs'
 
 const online = process.argv.includes('--model')
 const account = process.argv.includes('--account')
@@ -125,7 +126,20 @@ try {
     await call('tool', { key: 'mac', enabled: false })
     assert.match((await ask('看看电脑配置')).body, /本机访问已关闭/)
     await call('tool', { key: 'mac', enabled: true })
-    console.log('本机文件 ✓  连续追问 ✓  工具开关 ✓')
+    codexLibrary(dir, pianoThreads)
+    assert.equal(first.system.codexHistory, true)
+    const conversations = await ask('列出近期的 Codex 聊天记录')
+    assert.deepEqual(
+      conversations.meta.codex.map((item) => item.title),
+      ['标指法', '移调'],
+    )
+    assert.doesNotMatch(conversations.body, /NEVER_INCLUDE/)
+    const details = await ask('给我第二段的原话')
+    assert.match(details.body, /降半音/)
+    await call('tool', { key: 'codexHistory', enabled: false })
+    assert.match((await ask('看看最近的 Codex 对话')).body, /已关闭/)
+    await call('tool', { key: 'codexHistory', enabled: true })
+    console.log('本机文件 ✓  读取 Codex 对话 ✓  连续追问 ✓  工具开关 ✓')
   }
   const reply = await ask('今天练琴 20 分钟 音阶')
   assert.match(reply.body, /20 分钟/)

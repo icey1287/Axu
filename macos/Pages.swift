@@ -198,7 +198,7 @@ struct PluginMark: View {
     var icon: String {
         [
             "practice": "pianokeys", "collection": "bookmark", "brief": "envelope", "web": "globe",
-            "music": "music.note", "mac": "macbook",
+            "music": "music.note", "mac": "macbook", "codexHistory": "bubble.left.and.text.bubble.right",
         ]["\(slug)"] ?? "puzzlepiece.extension"
     }
     var body: some View {
@@ -304,6 +304,11 @@ struct SystemTools: View {
                 "mac", "本机文件与应用",
                 "查看这台 Mac、查找和阅读文件、在访达中定位或打开应用。分析文件时，相关文件名和文字会交给对话模型。",
                 info.mac, example: "下载里最近有哪些文件？")
+            Rule()
+            tool(
+                "codexHistory", "Codex 对话",
+                "在这台 Mac 上找你和 Codex 的对话。列出标题只在本机完成，要求分析时会将相关摘录交给当前对话模型。",
+                info.codexHistory, example: "看看我最近和 Codex 聊了什么，说说你对我的印象")
             Rule()
             tool("music", "音频转谱", "在 Mac 上从录音提取音符，导出 MIDI。", info.music)
         }

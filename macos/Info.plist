@@ -6,7 +6,7 @@
   <key>CFBundleName</key><string>Axu</string>
   <key>CFBundleExecutable</key><string>Axu</string>
   <key>CFBundleIdentifier</key><string>org.axuapp.axu</string>
-  <key>CFBundleVersion</key><string>10201</string>
+  <key>CFBundleVersion</key><string>10202</string>
   <key>CFBundleShortVersionString</key><string>1.0.0</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>

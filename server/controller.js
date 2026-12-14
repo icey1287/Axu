@@ -48,6 +48,7 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
     name: db.pref('displayName') || '',
     web: db.pref('tool.web') !== false,
     mac: db.pref('tool.mac') !== false,
+    codexHistory: db.pref('tool.codexHistory') !== false,
     music: db.pref('tool.music') !== false,
     ...publicModels(config),
     needsSetup: config.backend === 'offline' && !db.pref('setupSeen'),
@@ -273,7 +274,7 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
       },
     ],
     tool: [
-      z.object({ key: z.enum(['web', 'music', 'mac']), enabled: bool }),
+      z.object({ key: z.enum(['web', 'music', 'mac', 'codexHistory']), enabled: bool }),
       (p) => {
         db.pref('tool.' + p.key, p.enabled)
         return yes
