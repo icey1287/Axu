@@ -1,6 +1,6 @@
 # 参与阿序
 
-想多做一件小事，可以先试 [插件接口](docs/plugin-sdk.md)。只需要一份清单和一个同步函数。把目录或导出的 ZIP 交给「插件 → 导入」，查看权限，按需试用。请测试首次使用、空输入和撤销。
+想多做一件小事，可以先试 [插件接口](docs/plugin-sdk.md)。对话插件只需要一份清单和一个同步函数。处理用户选择的文件时，可以写[文件插件](docs/file-plugins.md)。把目录或导出的 ZIP 交给「插件 → 导入」，查看权限，按需试用。请测试首次使用、空输入和撤销。
 
 需要更改宿主时，请让默认启动尽量轻。别在菜单栏空闲时启动 Chrome、模型推理或桌面执行器。新的可写能力需要明确的用户操作和独立测试，模型输出、网页正文和插件回执都只作为数据。
 
@@ -11,7 +11,7 @@
 | [macos/Axu.swift](macos/Axu.swift) · [CoreLink](macos/CoreLink.swift) · [Workspace](macos/Workspace.swift) | AppKit 窗口和菜单栏、原生交互、子进程生命周期、按会话刷新 |
 | [main](server/main.js) · [controller](server/controller.js) | 单实例锁、私有标准输入输出管道和类型校验 |
 | [harness](server/harness.js) · [context](server/context.js) · [store](server/store.js) | 指令与意图、按会话排队、检索、记录和本地存储 |
-| [Codex 对话](server/codex-history.js) · [模拟索引](test/fixtures/codex-history.mjs) | 按问题读取本机对话，区分本人发言与最终回复，按入口、话题和时间范围延续追问 |
+| [终端](server/terminal.js) · [文件操作](server/computer-actions.js) · [发送](server/delivery.js) | 临时目录、命令执行、文件变更预览、发送确认与真实回执 |
 | [工具注册](server/assistant-tools.js) · [文字后端](server/text-model.js) · [本机访问](server/mac.js) | 按对话提供工具、复用 AI SDK 分步执行、保留真实的文件和网页来源 |
 | [plugins](server/plugins.js) · [sandbox](server/sandbox.js) | 内容指纹、版本快照、权限检查、隔离试跑、成功后统一提交 |
 | [对话设置](server/model-settings.js) · [后台 Agent](server/chat-agents.js) | 每个角色按完整服务地址保存凭据，封装 Codex App Server、DSH 和 Antigravity ACP |
@@ -19,7 +19,7 @@
 | [jobs](server/jobs.js) · [bridge](bridge/README.md) | 用户确认、项目目录、桌面投递与回执恢复 |
 | [weixin](server/weixin.js) · [ilink](server/ilink.js) | 扫码、只接收绑定用户、游标和收发队列 |
 | [watches](server/watches.js) · [routines](server/routines.js) | 公开网页变化和定时插件，使用 Mac 本地时间 |
-| [Book](macos/Book.swift) · [Music](macos/Music.swift) | 原生 PDF 排版、离线音频解码与转谱 |
+| [Book](macos/Book.swift) · [文件插件](macos/FilePlugin.swift) · [隔离进程](server/file-plugins.js) | 原生 PDF 排版、用户选取文件、转换与作品导出 |
 | [build](scripts/build.js) · [bundle](scripts/bundle.js) | Swift 编译、资源打包、第三方声明与签名 |
 
 ## 接入另一个对话工具
@@ -37,13 +37,12 @@
 ```sh
 npm test
 npm run check:core
-npm run check:music
 npm run build
 npm run check:bundle
 npm run test:mac
 ```
 
-最后一项需要可显示窗口的 Mac 登录会话。它创建专用测试应用，用临时 Agent 替身检查首次启动、跳过、无密钥聊天、服务地址切换和独立意图设置，再用虚构的旅行数据检查关窗常驻、菜单栏输入、草稿恢复、插件包、键盘发送、上下文、回忆册、PDF 分页和音频转谱。生成的窗口截图和测试 PDF 存放在 `.build/Visuals`。它不扫码、不发真实消息、不提交桌面任务。CI 只跑无交互检查。
+最后一项需要可显示窗口的 Mac 登录会话。它创建专用测试应用，用临时 Agent 替身检查首次启动、跳过、无密钥聊天、服务地址切换和独立意图设置，再用虚构的旅行数据检查关窗常驻、菜单栏输入、草稿恢复、插件包、键盘发送、上下文、回忆册、PDF 分页和系统工具开关。生成的窗口截图和测试 PDF 存放在 `.build/Visuals`。它不扫码、不发真实消息、不提交桌面任务。CI 只跑无交互检查。
 
 `npm run format` 整理 JS，`npm run format:mac` 整理 Swift。构建工具只在项目中为重复的 SwiftBridging 模块声明创建 VFS 覆盖层，不编辑本机 SDK。
 
@@ -76,7 +75,7 @@ npm run release:mac
 
 发行脚本从 [Node.js 官方分发目录](https://nodejs.org/dist/v24.24.0/) 取得 macOS arm64 运行时，核对归档 SHA-256、可执行文件架构和 Node.js Foundation 代码签名，复制原始可执行文件和许可。升级运行时要一起更新 [固定版本与校验值](scripts/runtime.js)。
 
-脚本在独立目录生成应用，签名后制作拖放安装镜像，依次检查校验和、只读挂载、应用签名、版本、文件一致性和应用内运行时。插件、回忆册、工作区和 MIDI 验收使用临时数据。在本机安装已验证的自带运行时版本可用 `npm run install:mac -- --dist --open`，更新前请完全退出旧版。将 `dist/v版本号` 下本轮验证的 DMG 和示例插件包附到对应 GitHub Release。阿序本身使用本地临时签名，发布说明须标明未做 Apple 公证。不要上传开发目录、个人配置或本地数据库。
+脚本在独立目录生成应用，签名后制作拖放安装镜像，依次检查校验和、只读挂载、应用签名、版本、文件一致性和应用内运行时。插件、回忆册、工作区和终端操作的验收使用临时数据。在本机安装已验证的自带运行时版本可用 `npm run install:mac -- --dist --open`，更新前请完全退出旧版。将 `dist/v版本号` 下本轮验证的 DMG 和示例插件包附到对应 GitHub Release。阿序本身使用本地临时签名，发布说明须标明未做 Apple 公证。不要上传开发目录、个人配置或本地数据库。
 
 ## 重新生成 README 动图
 
