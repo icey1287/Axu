@@ -64,7 +64,7 @@ func readFrames(_ stream: FileHandle, _ deliver: @escaping (Data) -> Void) {
     }
 }
 private struct TransportEvent: Decodable {
-    let event, error: String?
+    let event, error, key, partial: String?
     let id: Int?
 }
 private struct Packet<T: Decodable>: Decodable { let result: T }
@@ -82,6 +82,7 @@ final class CoreLink {
     var ready = false
     var onReady: (() -> Void)?
     var onChange: (() -> Void)?
+    var onPreview: ((String, String) -> Void)?
     var onFailure: ((String) -> Void)?
 
     func start() {
@@ -123,6 +124,8 @@ final class CoreLink {
         } else if info.event == "conflict" {
             conflict = true
             onFailure?(info.error ?? "阿序已经在运行。")
+        } else if info.event == "preview", let key = info.key, let text = info.partial {
+            onPreview?(key, text)
         } else if info.event == "changed" {
             onChange?()
         } else if let id = info.id, let callback = calls.removeValue(forKey: id) {

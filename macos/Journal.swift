@@ -214,6 +214,7 @@ struct Reader: View {
     let id: Int
     @State private var doc: Document?
     @State private var failure = ""
+    @State private var exporting = false
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             if let doc {
@@ -223,9 +224,16 @@ struct Reader: View {
                         ws.export("exportDoc", id: id)
                     }
                     if doc.isRecap {
-                        Push("打包图文手记", icon: "archivebox", primary: true, small: true) {
+                        Push("原图与文字", icon: "archivebox", small: true) {
                             ws.export("exportDoc", id: id, zip: true)
                         }
+                        Push(exporting ? "正在排版…" : "导出 PDF", icon: "book", primary: true, small: true) {
+                            exporting = true
+                            ws.perform {
+                                defer { exporting = false }
+                                try await ws.exportBook(doc)
+                            }
+                        }.disabled(exporting)
                     }
                     Spacer()
                     DotButton("trash", "删除作品") {

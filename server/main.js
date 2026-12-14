@@ -28,7 +28,12 @@ function changed() {
     if (!stopping) send({ event: 'changed' })
   }, 90)
 }
-const runtime = createRuntime(config, { changed })
+const runtime = createRuntime(config, {
+  changed,
+  preview: (key, partial) => {
+    if (!stopping && !process.stdout.writableNeedDrain) send({ event: 'preview', key, partial })
+  },
+})
 const handle = createController(runtime)
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity })
 async function request(raw) {

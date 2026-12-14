@@ -83,6 +83,7 @@ export async function converse({
   config: c,
   signal,
   model = complete,
+  onText,
   document = false,
   level = contextLevel(db, s),
 }) {
@@ -121,6 +122,7 @@ export async function converse({
     const body = await model(c, instruction + '\n' + system, text, {
       tools,
       history,
+      onText,
       signal,
       max: document ? 4400 : 2100,
     })

@@ -276,10 +276,15 @@ struct Conversation: View {
                                 UserBalloon(text: draft.text, picture: draft.picture)
                             }
                             if ws.busy {
-                                HStack(spacing: 12) {
+                                HStack(alignment: .top, spacing: 12) {
                                     Mascot(size: 27)
-                                    ProgressView().controlSize(.small)
-                                    Text("正在处理…").captioned()
+                                    if let text = ws.previews[state.space.key], !text.isEmpty {
+                                        Text(verbatim: text).font(.system(size: 14.5)).lineSpacing(5)
+                                            .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+                                    } else {
+                                        ProgressView().controlSize(.small).padding(.top, 6)
+                                        Text("正在处理…").captioned().padding(.top, 6)
+                                    }
                                 }
                             }
                             Color.clear.frame(height: 2).id("end")
@@ -289,6 +294,9 @@ struct Conversation: View {
                     }
                     .defaultScrollAnchor(.bottom)
                     .onChange(of: state.history.last?.id, initial: true) { _, _ in
+                        DispatchQueue.main.async { proxy.scrollTo("end", anchor: .bottom) }
+                    }
+                    .onChange(of: ws.previews[state.space.key]?.count) { _, _ in
                         DispatchQueue.main.async { proxy.scrollTo("end", anchor: .bottom) }
                     }
                     .onChange(of: ws.busy) { _, _ in

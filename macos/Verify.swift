@@ -2,6 +2,7 @@
     import SwiftUI
     import AppKit
     import AVFoundation
+    import PDFKit
 
     @MainActor
     func verifyDesktop(_ app: AxuDelegate) async {
@@ -124,6 +125,27 @@
             try await say("/回顾")
             let doc = try await ws.link.call("readDoc", ["id": ws.snapshot!.docs.first!.id], as: Document.self)
             try check(doc.sources?.count == 2 && doc.body?.contains("明天") == false, "回忆册的已发生事件不准确")
+            let small = folder.appendingPathComponent("journal.pdf")
+            try await ws.renderBook(doc, to: small)
+            let pdf = PDFDocument(url: small)
+            try check(
+                pdf?.pageCount == 2 && pdf?.string?.contains("面线糊") == true
+                    && pdf?.string?.contains("明天") == false, "PDF 没有按时间还原照片和原话")
+            let prose = String(repeating: "小巷很安静。进门，靠窗坐下。街上的光映在茶汤里。", count: 67)
+            let extra = Memory(
+                id: 8001, space: space.id, photo: nil, kind: "moment", body: prose + "手记最后一句",
+                at: doc.at + 86_400_000)
+            let stress = Document(
+                id: doc.id, space: doc.space, title: "沿着老城去看海，从清晨到黄昏的一段漫长旅行", kind: "recap", at: doc.at,
+                intro: nil, body: "换了几次车，终于看见了海。\n\n一段自己写的前记。", sources: (doc.sources ?? []) + [extra])
+            let long = folder.appendingPathComponent("long-journal.pdf")
+            try await ws.renderBook(stress, to: long)
+            let book = PDFDocument(url: long)
+            try check(
+                (book?.pageCount ?? 0) > 4
+                    && book?.string?.replacingOccurrences(of: "\n", with: "").contains("手记最后一句") == true,
+                "长文本分页不完整")
+            print("Selectable PDF ✓", book?.pageCount ?? 0)
             ws.present(.reader(doc.id))
             try await capture("reader")
             ws.go(.works)

@@ -13,6 +13,7 @@ import UniformTypeIdentifiers
     @Published var collapsed = false
     @Published var drafts: [String: Draft] = [:]
     @Published var pending: [String: Draft] = [:]
+    @Published var previews: [String: String] = [:]
     @Published var focusToken = 0
     @Published var limit = 60
     private var target: Params = [:]
@@ -31,6 +32,10 @@ import UniformTypeIdentifiers
         link.onReady = { [weak self] in
             self?.failure = ""
             self?.refresh()
+        }
+        link.onPreview = { [weak self] key, text in
+            guard let self, self.isVisible, self.pending[key] != nil else { return }
+            self.previews[key] = text
         }
         link.onChange = { [weak self] in
             if self?.isVisible == true {
@@ -163,7 +168,10 @@ import UniformTypeIdentifiers
         go(.chat)
         focusToken += 1
         Task {
-            defer { pending[source] = nil }
+            defer {
+                pending[source] = nil
+                previews[source] = nil
+            }
             do {
                 let reply = try await link.call("chat", request, as: Reply.self)
                 if key == source && reply.control == true {

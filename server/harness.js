@@ -102,6 +102,7 @@ export function createHarness({
   model,
   plugins,
   routines,
+  preview,
   router = classify,
 }) {
   // Serialize only within a thread. Other spaces and long jobs remain responsive.
@@ -164,7 +165,17 @@ export function createHarness({
     })
     if (!result)
       try {
-        const args = { db, s, text, before: source, config, signal, model, range, level }
+        let lastUpdate = 0
+        const onText =
+          via !== 'mac' || !preview
+            ? undefined
+            : (partial) => {
+                const now = Date.now()
+                if (signal.aborted || now - lastUpdate < 90) return
+                lastUpdate = now
+                preview(s.id + '.' + s.thread, partial)
+              }
+        const args = { db, s, text, before: source, config, signal, model, range, level, onText }
         if (!literal) result = await pluginAction({ text, plugins, jobs, s, via, signal, mode })
         let { op, body } = parsed
         if (['codex', 'agy', 'document'].includes(mode)) {

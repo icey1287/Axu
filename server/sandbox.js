@@ -9,6 +9,9 @@ async function isolate({ code, input }) {
   const vm = (await newQuickJSAsyncWASMModuleFromVariant(variant)).newContext()
   vm.runtime.setMemoryLimit(16 * 1024 * 1024)
   vm.runtime.setMaxStackSize(320 * 1024)
+  // Signal readiness before evaluating a single byte of extension code. Slow
+  // cold starts must not consume the extension's execution time budget.
+  parentPort.postMessage({ ready: true })
   let ticks = 0
   vm.runtime.setInterruptHandler(() => ++ticks > 2400)
   const bridge = vm.newAsyncifiedFunction('call', async (raw) => {
@@ -74,12 +77,17 @@ export async function runIsolated(code, input, call, signal) {
     const arm = () => {
       timer = setTimeout(cancel, 2500)
     }
-    arm()
+    timer = setTimeout(() => finish(new UserError('插件沙箱启动超时，请稍后再试')), 15000)
     worker.once('error', () => finish(new UserError('插件沙箱启动或运行失败')))
     worker.once('exit', () => finish(new UserError('插件沙箱意外退出')))
     worker.on('message', async (message) => {
       if (closed) return
       try {
+        if (message.ready) {
+          clearTimeout(timer)
+          arm()
+          return
+        }
         if (message.call !== undefined) {
           clearTimeout(timer)
           need(++calls <= 32, '插件调用次数过多')

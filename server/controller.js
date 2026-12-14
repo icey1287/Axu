@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { need, UserError } from './errors.js'
 import { executable, openThread, sidecarReady } from './desktop.js'
 import { jobQuery } from './jobs.js'
-import { exportDoc } from './export.js'
+import { exportDoc, documentMarkdown } from './export.js'
 import { permissionNames } from './plugins.js'
 import { contextLevel } from './context.js'
 
@@ -253,7 +253,7 @@ export function createController({ db, config, jobs, wx, watches, routines, plug
       z.object({ id: pos, zip: bool }),
       (p) => {
         const doc = db.readDoc(p.id)
-        if (!p.zip) return file(doc.body, doc.title + '.md')
+        if (!p.zip) return file(documentMarkdown(doc), doc.title + '.md')
         const bytes = db.get(
           'SELECT sum(length(p.data)) n FROM memories m JOIN photos p ON m.photo=p.id WHERE m.id IN (SELECT value FROM json_each(?))',
           JSON.stringify(doc.refs),

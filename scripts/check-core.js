@@ -38,10 +38,14 @@ const timeout = setTimeout(
   online || web ? 140000 : 25000,
 )
 let next = 0
+let previews = 0
 lines.on('line', (raw) => {
   const m = JSON.parse(raw)
   if (m.event === 'ready') resolve()
-  else if (m.id) {
+  else if (m.event === 'preview') {
+    assert.equal(m.key, '2.1')
+    if (m.partial) previews++
+  } else if (m.id) {
     const cb = waiting.get(m.id)
     waiting.delete(m.id)
     if (m.error) cb.reject(Error(m.error))
@@ -82,7 +86,8 @@ try {
     const saved = await call('doc', { space: 2, title: '书店暗号', body: '书店暗号是橘子电车。' })
     const found = await ask('请用 searchLocal 搜索“书店暗号”这四个字，用找到的文档回答暗号。')
     assert(saved.id && found.body.includes('橘子电车'), '未从本区文档检索到指定内容')
-    console.log('模型对话 ✓  跨区偏好 ✓  本机文档检索 ✓')
+    assert(previews > 0, '模型没有返回流式消息')
+    console.log('流式对话 ✓  跨区偏好 ✓  本机文档检索 ✓')
   }
   if (web) {
     const result = await ask('/读取 https://example.com/')

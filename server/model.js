@@ -4,10 +4,10 @@ export async function complete(
   c,
   system,
   input,
-  { tools, signal, max = 2200, history = [], onStepFinish } = {},
+  { tools, signal, max = 2200, history = [], onStepFinish, onText } = {},
 ) {
   if (!c.key) throw new Error('未配置模型')
-  const [{ createOpenAICompatible }, { generateText, stepCountIs }] = await Promise.all([
+  const [{ createOpenAICompatible }, { generateText, stepCountIs, streamText }] = await Promise.all([
     import('@ai-sdk/openai-compatible'),
     import('ai'),
   ])
@@ -20,7 +20,7 @@ export async function complete(
     fetch: (url, options) => fetch(url, { ...options, redirect: 'error' }),
   })
   const timeout = AbortSignal.timeout(90000)
-  const result = await generateText({
+  const options = {
     model: provider.chatModel(c.model),
     system,
     messages: [...history, { role: 'user', content: input }],
@@ -31,8 +31,31 @@ export async function complete(
     stopWhen: stepCountIs(4),
     onStepFinish,
     prepareStep: ({ stepNumber }) => (stepNumber === 3 ? { toolChoice: 'none' } : {}),
-  })
-  const output = result.text.trim()
+  }
+  let output = ''
+  if (onText) {
+    let received = false
+    try {
+      const response = streamText({ ...options, onError: () => {} })
+      for await (const part of response.fullStream) {
+        if (part.type === 'error') throw part.error
+        if (part.type === 'abort') throw options.abortSignal.reason || Error('已停止')
+        if (part.type === 'start-step') output = ''
+        if (part.type !== 'text-delta') continue
+        received = true
+        output += part.text
+        onText(output)
+      }
+      options.abortSignal.throwIfAborted()
+    } catch (error) {
+      // A few compatible providers do not implement streaming. Never
+      // retry a response that has already shown text to the user.
+      if (received || options.abortSignal.aborted || ![400, 404, 405, 415, 422].includes(error?.statusCode))
+        throw error
+      output = (await generateText(options)).text
+    }
+  } else output = (await generateText(options)).text
+  output = output.trim()
   if (!output) throw new Error('模型未返回正文')
   return output
 }

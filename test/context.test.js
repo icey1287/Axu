@@ -108,3 +108,48 @@ test('把原话保存为可编辑偏好，拒绝模型生成内容和跨工作�
   assert.equal(db.recall(db.space(2), '钢琴').length, 0)
   await assert.rejects(save(id))
 })
+
+test('流式预览只属于发起的 Mac 对话，持久化只写完成后的正文', async (t) => {
+  const ctx = fixture(t)
+  const events = []
+  const h = createHarness({
+    ...ctx,
+    config: { key: 'fake' },
+    router: async () => 'chat',
+    preview: (...args) => events.push(args),
+    model: async (c, sys, text, { onText }) => {
+      onText?.('草稿' + text)
+      return '正文' + text
+    },
+  })
+  await Promise.all([
+    h.submit({ space: 1, text: '第一条' }),
+    h.submit({ space: 2, text: '第二条' }),
+    h.submit({ space: 3, text: '微信', via: 'wx:owner' }),
+  ])
+  assert.deepEqual(events.sort(), [
+    ['1.1', '草稿第一条'],
+    ['2.1', '草稿第二条'],
+  ])
+  assert.equal(ctx.db.get("SELECT count(*) n FROM messages WHERE body like '草稿%'").n, 0)
+  assert.equal(ctx.db.get("SELECT count(*) n FROM messages WHERE body like '正文%'").n, 3)
+})
+test('Markdown 和照片包保留全部亲历和原图，独立文档没有失效的图片链接', async (t) => {
+  const { documentMarkdown, exportDoc } = await import('../server/export.js')
+  const { unzipSync } = await import('fflate')
+  const { db } = fixture(t)
+  const s = db.space(2)
+  const photo = Buffer.from('89504e470d0a1a0a', 'hex')
+  const refs = Array.from({ length: 6 }, (_, n) =>
+    db.remember(s, '当天第' + (n + 1) + '个片段', 'moment', n === 5 ? db.photo(photo) : null),
+  )
+  const id = db.doc(s, '行程', '沿途的光', 'recap', refs)
+  const document = db.readDoc(id)
+  const md = documentMarkdown(document)
+  assert.match(md, /当天第6个片段/)
+  assert.doesNotMatch(md, /photos\//)
+  const archive = unzipSync(exportDoc(db, document))
+  assert.equal(Object.keys(archive).length, 2)
+  assert.deepEqual(Buffer.from(archive['photos/6.png']), photo)
+  assert.match(Buffer.from(archive['journal.md']).toString(), /photos\/6.png/)
+})
