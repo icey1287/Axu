@@ -241,7 +241,7 @@ export async function converse({
       })
     let raw = await ask()
     signal?.throwIfAborted()
-    const missing = assistant?.loop?.missing(!document) || []
+    const missing = assistant?.loop?.missing({ document }) || []
     if (missing.length && !assistant.finished()) {
       raw = await ask(
         '\n还有未核实的步骤。请继续' +
@@ -250,16 +250,22 @@ export async function converse({
           assistant.loop.summary(),
       )
       signal?.throwIfAborted()
-      const remaining = assistant.loop.missing(!document)
-      if (remaining.length && !assistant.finished())
+      const remaining = assistant.loop.missing({ document })
+      if (remaining.length && !assistant.finished()) {
+        const missingSource =
+          !history.length &&
+          !material &&
+          /(?:刚才|刚刚|上次|上面|上一条|之前).{0,7}(?:结果|结论|回答|内容)/.test(text)
+        const reason =
+          assistant.problem() ||
+          (missingSource
+            ? '没拿到之前的内容，请在原来的对话里接着说，或直接告诉我要处理哪段内容。'
+            : '可以换个来源或补充路径再试。')
         return {
-          body:
-            '还没完成' +
-            remaining.join('、') +
-            '。' +
-            (assistant.problem() || '可以换个来源或补充路径再试。'),
+          body: '还没完成' + remaining.join('、') + '。' + reason,
           meta: { ...assistant.meta(), error: true, local: true },
         }
+      }
     }
     if (assistant?.finished()) return assistant.handoff()
     const facts = assistant?.meta() || {}
@@ -275,7 +281,7 @@ export async function converse({
       documents: [...documents],
       historyCount: history.length,
     }
-    if (document && !facts.doc && !facts.created?.length) {
+    if (document && !assistant?.loop?.noSave && !facts.doc && !facts.created?.length) {
       const title = body.match(/^#\s+(.+)$/m)?.[1] || text.slice(0, 36)
       const doc = db.doc(s, title, body)
       return {

@@ -14,7 +14,7 @@ export function workspaceWords(text) {
   )
   if (switchTo) return { change: switchTo[1].trim() }
   const temp = value.match(
-    /^(?:(?:把)?这(?:一)?(?:条|次|件事)(?:消息)?)?(?:记在|记到|放到|放在|发到|交给工作区|只在(?!本地|本机|电脑|[Mm]ac)|临时用)\s*[「“]?([^，,：:」”\s]{1,32}?)[」”]?(?:工作区)?[，,：:\s]+([\s\S]+)$/,
+    /^(?:(?:把)?这(?:一)?(?:条|次|件事)(?:消息)?)?(?:记在|记到|放到|放在|发到|交给工作区|只在(?!本地|本机|电脑|[Mm]ac|(?:当前|本|这个|这段)?(?:对话|聊天)|这里|本条)|临时用)\s*[「“]?([^，,：:」”\s]{1,32}?)[」”]?(?:工作区)?[，,：:\s]+([\s\S]+)$/,
   )
   if (temp) return { destination: temp[1], text: temp[2].trim() }
   if (/^(?:新对话|另开|开|重新开|换|新建|开始)(?:一[个段]|个)?(?:新的?)?(?:对话|话题|聊天)$/.test(value))
@@ -86,7 +86,15 @@ export function naturalAction(text, now) {
     /^(?:找找|找一下|查找|翻一下|翻翻|搜搜)(?:我的|之前的|关于)?\s*(.{1,80}?)(?:的)?(?:记忆|记录|笔记)$/,
   )
   if (find) return { op: '找', body: find[1].trim() }
-  if (/[？?]$/.test(value)) return
+  if (/[？?]$/.test(value)) {
+    if (/^(?:可以|能不能|能否|可不可以)|帮我|提醒我|通知我|请你|(?:好|行|可以)吗[？?]$/.test(value)) {
+      const polite = ask
+        .replace(/^(?:可以|能不能|能否|可不可以)(?:请你?|帮我|麻烦你)?/, '')
+        .replace(/[，,\s]*(?:好|行|可以)?吗$/, '')
+      return scheduleCommand(polite, now)
+    }
+    return
+  }
   const browser = value.match(
     /^(?:用浏览器|打开浏览器|让浏览器|在浏览器里|让桌面浏览器)(?:帮我)?[，,：:\s]*(.+)$/,
   )

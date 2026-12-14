@@ -44,6 +44,17 @@ export function nextDue(cadence, clock, after, anchor = after) {
   }
   throw Error('Invalid calendar')
 }
+// A time expression can also introduce a routine or an event the user is
+// describing. Check the speaker before scheduling or rejecting a past time.
+function describesRoutine(body) {
+  const value = body.trim()
+  if (/请你|帮我|麻烦你|提醒我|通知我|发给我/.test(value)) return false
+  return (
+    /^(?:我(?:们|自己)?|他(?:们)?|她(?:们)?|大家|自己|就会|会去|都会|都要|我家|通常|一般|经常|总是|习惯|已经|刚(?:才|刚)|都在|还在|正在|有[个一]|准备去|打算|习惯于)/.test(
+      value,
+    ) || /(?:[过好完]了|来着|而已|是吗|为什么|怎么回事)$/.test(value)
+  )
+}
 export function parseSchedule(input, now = Date.now(), edit = false) {
   const text = input
     .replace(/^(?:请|请你|帮我|麻烦你|从现在开始|今后|以后|设置(?:一个)?(?:定时任务|自动化)[，,：:\s]*)+/, '')
@@ -53,7 +64,7 @@ export function parseSchedule(input, now = Date.now(), edit = false) {
   )
   if (interval) {
     const minutes = spokenNumber(interval[1] || '1') * (interval[2] === '小时' ? 60 : 1)
-    if (!edit && !interval[3]) return
+    if (!edit && (!interval[3] || describesRoutine(interval[3]))) return
     const cadence = 'interval' + minutes
     const due = nextDue(cadence, '00:00', now)
     return { cadence, clock: new Date(due).toTimeString().slice(0, 5), body: interval[3].trim(), due }
@@ -61,7 +72,7 @@ export function parseSchedule(input, now = Date.now(), edit = false) {
   const time = text.match(
     /^(每天|每日|每个?工作日|工作日|周一到周五|每(?:周|星期)[日天一二三四五六0-6]|今天|明天|后天)?(?:的)?\s*(早上|早晨|上午|中午|下午|傍晚|晚上|晚|凌晨)?\s*([0-9一二三四五六七八九十两零]{1,3})(?:[:：](\d\d)|[点时](?:(半)|([0-9一二三四五六七八九十零]{1,3})分?)?)\s*[，,。:：]?\s*([\s\S]*)$/,
   )
-  if (!time || (!time[1] && !edit) || (!time[7] && !edit)) return
+  if (!time || (!time[1] && !edit) || (!edit && (!time[7] || describesRoutine(time[7])))) return
   let h = spokenNumber(time[3])
   let m = time[5] ? 30 : spokenNumber(time[4] || time[6] || '0')
   if (/下午|晚|中午/.test(time[2]) && h < 12) h += 12

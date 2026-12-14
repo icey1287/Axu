@@ -98,7 +98,7 @@ function sourceBytes(mac, source) {
   return bytes(file, validate(file, root))
 }
 
-export function planFile(mac, op, args) {
+export function planFile(mac, op, args, { reuse = false } = {}) {
   const { file, root, path } = pathFor(mac, args.path)
   const original = validate(file, root, { mkdir: op === 'write' || op === 'copy' })
   const deleting = op === 'delete'
@@ -130,6 +130,13 @@ export function planFile(mac, op, args) {
     need(bytes(file, validate(file, root)).equals(data), '已尝试保存，但未能核对文件内容。请在访达中检查。')
     return { path, created: true, bytes: data.length, verified: true }
   }
+  if (
+    reuse &&
+    (op === 'write' || op === 'copy') &&
+    original.size === BigInt(data.length) &&
+    bytes(file, original).equals(data)
+  )
+    return { path, unchanged: true, verified: true, bytes: data.length }
   return {
     kind: deleting ? 'delete' : 'overwrite',
     prompt: deleting ? '要把「' + path + '」移到废纸篓吗？' : '要覆盖「' + path + '」吗？\n' + summary,

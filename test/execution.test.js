@@ -197,3 +197,68 @@ test('看图后可以继续存为作品，只有看图服务收到图片', async
   assert.equal(db.readDoc(r.meta.doc).body, '三只沙鸥')
   assert.ok(r.meta.memory)
 })
+
+test('明确交代写本机文件或存作品时要拿到真实回执，纯提问不强求写入', async (t) => {
+  let count = 0
+  const { say } = setup(t, async () => {
+    count++
+    return '成功保存'
+  })
+  for (const input of [
+    '把刚才的结论存到 ~/Documents/意见.txt',
+    '新建一个文件 hello.txt',
+    '把上面的结果存到作品集',
+  ]) {
+    const start = count
+    const r = await say(input)
+    assert.equal(r.meta.error, true, input)
+    assert.equal(count, start + 2)
+    assert.doesNotMatch(r.body, /成功保存/)
+  }
+  for (const input of [
+    '如何保存一个文件？',
+    '帮我把五个关键词整理成表格',
+    '只在对话里说，不要保存文件',
+    '讲讲怎么创建文件 hello.txt',
+  ]) {
+    const start = count
+    const r = await say(input)
+    assert.equal(r.meta.error, undefined, input)
+    assert.equal(count, start + 1, input)
+  }
+})
+test('本机整理先读取再写入，不把未读取的文件当作已核对，写后不重复', async (t) => {
+  const names = []
+  const { say, userHome } = setup(t, async (c, sys, text, { tools }) => {
+    const write = (content) => use(tools, 'writeFile', { path: '~/Documents/整理.md', content })
+    const early = await write('缺少资料')
+    if (!early.error) return '写入了未经核实的内容'
+    names.push('blocked')
+    const content = await use(tools, 'readFile', { path: '~/Documents/资料.txt' })
+    if (content.error) return content.error
+    names.push('read')
+    const final = await write('已核对资料')
+    if (final.verified) names.push('saved')
+    return '收好了'
+  })
+  const r = await say('读一下我的文稿资料.txt，提炼重点，生成 ~/Documents/整理.md')
+  assert.deepEqual(names, ['blocked', 'read', 'saved'])
+  assert.equal(r.meta.error, undefined, r.body)
+  assert.equal(readFileSync(join(userHome, 'Documents/整理.md'), 'utf8'), '已核对资料')
+})
+
+test('用户指定报告路径时不能只在作品集交差，明确不落盘时关闭写入', async (t) => {
+  const availability = []
+  const { say, db } = setup(t, async (c, sys, text, { tools }) => {
+    availability.push(!!tools?.writeFile)
+    return '# 一份报告\n已经写好了'
+  })
+  const wanted = await say('生成一份报告，保存到 ~/Documents/报告.md')
+  assert.equal(wanted.meta.error, true, wanted.body)
+  assert.ok(!wanted.meta.doc)
+  assert.equal(db.get('select count(*) as n from docs').n, 0)
+  assert.deepEqual(availability, [true, true])
+  const readOnly = await say('讨论一下整理方案，先不要保存文件')
+  assert.equal(availability.at(-1), false)
+  assert.equal(readOnly.meta.error, undefined)
+})

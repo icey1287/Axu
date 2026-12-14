@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, realpathSync, existsSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, realpathSync, existsSync, readFileSync, writeFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createRuntime } from '../server/runtime.js'
@@ -255,4 +255,85 @@ test('遗漏来源时不能伪报成功，重启从本次已核对的公开页�
   assert.equal(state.reads.filter((url) => url === source).length, 1)
   assert.equal(r.goals.get(id).state, 'done')
   assert.equal(r.db.get('SELECT checkpoint FROM goal_runs').checkpoint, null)
+})
+
+test('把带具体时间的第一人称自述留在聊天，明确的委托才创建任务', async (t) => {
+  const { harness, db } = setup(t, async () => '收到')
+  for (const text of [
+    '每天早上七点我都要跑步',
+    '每周六晚上九点我都去游泳',
+    '每隔两小时我就站起来活动一下',
+    '明天上午十点我去图书馆',
+    '今天早上六点我已经吃过饭了',
+    '每天七点都会提前出门',
+    '每天晚上九点会有什么新闻？',
+  ]) {
+    const result = await harness.submit({ text })
+    assert.equal(result.meta.goal, undefined, text)
+    assert.equal(result.meta.error, undefined, text)
+  }
+  assert.equal(db.get('SELECT count(*) n FROM goals').n, 0)
+  assert.ok(db.find(db.space(1), '游泳').some((x) => x.kind === 'learned'))
+  const created = await harness.submit({ text: '可以每天早上八点帮我查看官网的公告吗？' })
+  assert.ok(created.meta.goal, created.body)
+  const row = db.get('SELECT * FROM goals WHERE id=?', created.meta.goal)
+  assert.equal(row.prompt, '查看官网的公告')
+  assert.equal(row.clock, '08:00')
+  assert.ok((await harness.submit({ text: '明天下午三点提醒我看看日历，好吗？' })).meta.goal)
+})
+
+test('后台重做相同文件只读回不改动，遇到用户的其他内容保留原件并暂停', async (t) => {
+  const seen = []
+  const { state, goals, db, config } = setup(t, async (s, sys, q, { tools }) => {
+    seen.push(await tools.writeFile.execute({ path: '~/Documents/留档.txt', content: '每日结果' }))
+    return '保存结果'
+  })
+  const id = goals.add(db.space(1), { clock: '09:00', prompt: '写入文件 ~/Documents/留档.txt' })
+  const path = join(config.userHome, 'Documents/留档.txt')
+  state.time = at(14)
+  await goals.tick()
+  assert.equal(goals.get(id).state, 'done')
+  const initial = statSync(path, { bigint: true })
+  state.time = at(15)
+  await goals.tick()
+  assert.equal(goals.get(id).state, 'unchanged')
+  assert.equal(seen[1].unchanged, true)
+  assert.equal(statSync(path, { bigint: true }).ctimeNs, initial.ctimeNs)
+  writeFileSync(path, '我自己改的')
+  state.time = at(16)
+  await goals.tick()
+  assert.equal(goals.get(id).state, 'attention')
+  assert.equal(goals.get(id).enabled, 0)
+  assert.equal(readFileSync(path, 'utf8'), '我自己改的')
+})
+
+test('明确只在有变化时保存，没变化不创建重复副本，不为缺少写入重试', async (t) => {
+  const { state, goals, db, config } = setup(t, async (s, sys, q, { tools }) => {
+    await readBoth(tools)
+    const delta = await tools.trackChanges.execute({ items: [{ key: '一', value: String(s.version) }] })
+    if (s.calls !== 2)
+      await tools.writeFile.execute({
+        path: '~/Documents/更新' + s.calls + '.md',
+        content: '条目' + s.version,
+      })
+    return delta.count ? '条目' + s.version : '无变化'
+  })
+  const id = goals.add(db.space(1), {
+    clock: '09:00',
+    prompt: '查阅 ' + source + ' 和 ' + target + ' 的公开说明，只有变化才保存到 ~/Documents/ 里的新文件',
+  })
+  for (const [day, status] of [
+    [14, 'done'],
+    [15, 'unchanged'],
+    [16, 'unchanged'],
+    [17, 'done'],
+  ]) {
+    state.time = at(day)
+    if (day === 17) state.version = 2
+    await goals.tick()
+    assert.equal(goals.get(id).state, status, goals.get(id).result)
+    assert.equal(existsSync(join(config.userHome, 'Documents/更新' + (day - 13) + '.md')), status === 'done')
+  }
+  assert.equal(state.calls, 4)
+  assert.equal(db.get('SELECT count(*) n FROM goal_effects').n, 2)
 })
